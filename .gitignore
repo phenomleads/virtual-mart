@@ -1,1 +1,26 @@
+# Secrets: commit only .env.example
+.env
+.env.*
+!.env.example
+.dev.vars*
+
+# Spikes: local experiments, never committed (findings live in .kiro/evidence)
+.spikes/
+
+# Dependencies and build output
+node_modules/
+dist/
+.wrangler/
+.vite/
+*.tsbuildinfo
+coverage/
+
+# Logs and local noise
+*.log
+.DS_Store
+
+# Third-party docs (re-downloadable)
 ext-docs/
+
+# Moved-away files kept for restore
+.trash/

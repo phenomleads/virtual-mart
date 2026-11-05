@@ -25,8 +25,8 @@ Status: DRAFT (huddle in progress). Last synced: 2026-11-04. Nothing is final un
 
 | Phase | Scope | Users |
 |-------|-------|-------|
-| 1 | Core engine. 2D store UI (no 3D). Voice clerk, cart, friends voice room. Any request ("tomato") shows matching items on screen while the clerk speaks a summary: price, unit price, coupon, label warnings | Sighted |
-| 2 | Blind mode: same engine, fully hands-free guided voice. Clerk reads, navigates and acts (add/remove cart, read cart, join friends room) with spoken confirmation. Screen reader only needed for setup | Blind / low vision |
+| 1 | Core engine. 2D store UI (no 3D). Voice store assistant, cart, friends voice room. Any request ("tomato") shows matching items on screen while the store assistant speaks a summary: price, unit price, coupon, label warnings | Sighted |
+| 2 | Blind mode: same engine, fully hands-free guided voice. Store assistant reads, navigates and acts (add/remove cart, read cart, join friends room) with spoken confirmation. Screen reader only needed for setup | Blind / low vision |
 | 3 | 3D store: waypoint navigation, shelves, R3F primitives + canvas textures + CC0 meshes. Sighted only; for Design/Innovation points | Sighted |
 | Deferred | Riddles/coupons game, delivery and fee splitting, employee training, real checkout, Halloween decor | - |
 
@@ -40,16 +40,33 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | D2 | Halloween styling | Decorative only, at the end if needed | CLOSED |
 | D3 | Category | Resurrection leaning | OPEN |
 | D4 | Platform | Cloudflare (paid) + Neon now. Compare cost with AWS later and switch if cheaper/more accurate. No Cloudflare mention in video/pitch | CLOSED |
-| D5 | Stack | TypeScript 5.9, React 19, TanStack Router, Hono on Workers; R3F v9 in phase 3 | CLOSED (versions verified on npm at scaffold) |
-| D6 | Voice channels | Push-to-talk, two keys, separate clerk and friends channels, never mixed; clerk serves one shopper only | CLOSED |
-| D7 | Push-to-talk keys | Space = clerk, V = friends, only when focus is not in a text field | CLOSED (phase 1) |
+| D5 | Stack | TypeScript 5.9, React 19, TanStack Router, Hono on Workers; R3F v9 in phase 3. npm 2026-11-04: typescript latest is 7.0.2; we pin 5.9.3 per user. agents 0.33.0, ai 7.0.163, zod 4.6.7, wrangler 4.157.0, vite 8.3.5, @cloudflare/vite-plugin 1.67.0, hono 4.13.16 | CLOSED |
+| D6 | Voice channels | Push-to-talk, two keys, separate store assistant and friends channels, never mixed; store assistant serves one shopper only | CLOSED |
+| D7 | Push-to-talk keys | Hold F = store assistant, hold J = friends (home-row keys with raised bumps, found by touch). No arrow keys (reserved for cart navigation), no function keys. Disabled while typing in a text field. Works with VoiceOver on, Quick Nav on or off, no role="application" needed (spike 01) | CLOSED |
 | D8 | Catalog data | 10 items. USDA FoodData Central (Foundation Foods / SR Legacy only, not Branded Foods) + Health Canada CNF (OGL-Canada attribution) + fictional house brands + our own prices. No Open Food Facts | CLOSED (license proof pending, see 7) |
 | D9 | Search store | Start with D1; move to Neon (pgvector + full-text) if D1 limits hurt | OPEN (spike) |
 | D10 | 3D assets (phase 3) | R3F primitives + canvas/SVG textures for packaged goods and price tags; CC0 kits (Kenney, KayKit) for organic meshes and shelf frames; no AI 3D generators | CLOSED |
-| D11 | Clerk voice pipeline | Cloudflare first (`@cloudflare/voice`: STT -> LLM -> TTS). AWS (e.g. Nova Sonic) re-evaluated after cost comparison | CLOSED (start), AWS review OPEN |
-| D12 | Priorities | Cost and accuracy first, latency second. Built for a competition, not thousands of users | CLOSED |
+| D11 | Store assistant voice pipeline | Cloudflare first (`@cloudflare/voice`: STT -> LLM -> TTS). AWS (e.g. Nova Sonic) re-evaluated after cost comparison | CLOSED (start), AWS review OPEN |
+| D12 | Priorities | Accuracy > cost > latency (user, 11-05). Built for a competition, not thousands of users | CLOSED |
 | D13 | Blind mode goal | Guided voice replaces screen reader for the shopping flow; screen reader used for setup; semantic HTML kept as fallback | CLOSED (design details OPEN, see Q-I) |
 | D14 | Video | User narrates; script in prd02-video.md | CLOSED |
+| D15 | Cart confirmations | Always confirm every cart change by yes/no. When the request is ambiguous, offer numbered options ("Option 1: Sunny Farm tomatoes $3.49/lb. Option 2: cherry tomatoes $4.99/pint") | CLOSED |
+| D25 | Naming | "Store assistant" replaces "clerk" everywhere (docs, code, spoken words: "assistant on/off") | CLOSED |
+| D26 | Voice pipeline per audience | Cloudflare STT -> LLM -> TTS only for now. Speech-to-speech (Nova Sonic first) evaluated after a working MVP, on accuracy first (same eval as spike 02 plus spoken tests), then cost. S2S models may be less accurate because of their built-in LLM, so it must beat or match the pipeline's accuracy to be used | PENDING (after MVP) |
+| D29 | Docs-sync automation | Stop hook running a shell script (no LLM, no state): if code/spike files are newer than every .kiro doc, ask for one more turn to update docs; otherwise silent. If nothing needs recording, the agent adds one line to the Docs sync log in .kiro/evidence/README.md | CLOSED |
+| D27 | Latency target | Under 3 s from end of speech to first audio for normal requests; up to 5 s for complex ones. Also say "Let me check" right away while working | CLOSED |
+| D28 | Search engine | Not a latency fix: in-code search takes 0.02-0.16 ms. Decide AI Search / Neon on relevance for the real catalog (spike 4) | CLOSED (latency), relevance OPEN |
+| D16 | Store assistant LLM | Cheapest capable model first; upgrade only if accuracy tests fail. Spike 02a: cheapest (granite, $0.000057/turn) scored 28/30; glm-4.7-flash 30/30 twice at $0.00017/turn; LLM is ~5% of turn cost (TTS ~80%). User chose glm-4.7-flash (11-05). Latency follow-up found glm and gemma had hidden reasoning on; with it off, gemma-4-26b scored 60/60 at 2.5-2.8 s and $0.00009-0.00013/turn vs glm 28-29/30 at 3.4-10.5 s. Re-decision (11-05): gemma-4-26b with thinking off is primary; glm-4.7-flash is the fallback when gemma errors or returns nothing | CLOSED |
+| D24 | Store assistant safety design | LLM proposes, code confirms; yes/no/options handled by code; cart changes in one pure function (ADR002) | CLOSED |
+| D17 | Deadlines | Phase 1 + 2 by Sun 2026-11-08. Phase 3 by Sun 2026-11-15. Everything (video, blog, social, submission) by 2026-11-25. Official deadline 2026-12-04 14:00 PT is buffer | CLOSED |
+| D18 | Blind mode screen reader role | Store assistant is the main interface; cart changes only by voice. Screen reader used for setup and browsing cart items. While the shopper holds the store assistant key and while the store assistant speaks, the app sends nothing to the screen reader; after the store assistant finishes, one short status line ("Cart: 3 items, $11.20") | CLOSED (design), spike pending |
+| D19 | Spikes location | `.spikes/` folder, gitignored, kept (never deleted). Spike code may be promoted into the main app after a review pass; origin logged in evidence. Results recorded in .kiro/evidence and PRD/ADR | CLOSED |
+| D22 | Minimum hold | A channel opens only after the key is held 250 ms; shorter taps are ignored (spike 01: taps of 106-179 ms opened channels) | CLOSED |
+| D23 | Press feedback | Spoken "store assistant on" / "friends on"; microphone starts recording only after that speech finishes, so our voice is not captured. Spoken "off" on release | CLOSED |
+| D30 | Setup phase (pre-join check) | Before entering the store, like Zoom / Meet: (1) Chrome may use the mic, (2) we can hear the shopper (level meter, "Hello Virtual Mart"), (3) the shopper can hear us (Y/N). Every step is spoken as well as shown. On failure: the exact cause (Chrome site block, macOS block, prompt closed, no mic, mic in use, silent mic) with numbered fix steps and an illustration; the page re-checks every 3 s and on permission change. The store page sends the shopper back to setup if setup was not passed in this tab, or the permission is withdrawn, or the call cannot open the mic | CLOSED (built in spike 02b) |
+| D31 | Visible pipeline | The store page always shows what is happening: connection, stage (recording / speech to text / assistant deciding / speaking), mic level while talking, live transcript, full conversation, and any error in plain words. Stage line is also a polite live region | CLOSED |
+| D21 | Secrets/config files | `.env`, `.env.local`, `.env.<env>`, `.env.<env>.local`; no `.dev.vars` (Cloudflare skips .env files when .dev.vars exists). Only `.env.example` committed | CLOSED |
+| D20 | Supported platform | Desktop Chrome on macOS. Screen reader testing with built-in VoiceOver only (no install). No NVDA/Windows testing | CLOSED |
 
 ## 5. Question log
 
@@ -58,7 +75,7 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | 11-04 | Category? | Resurrection leaning, kept open |
 | 11-04 | Bonus eligibility? | Startup yes (user handles), no 2025, solo, not student |
 | 11-04 | Judge access? | Shared credentials + rate limiting |
-| 11-04 | Clerk vs friends voice? | Separate push-to-talk keys and channels |
+| 11-04 | Store assistant vs friends voice? | Separate push-to-talk keys and channels |
 | 11-04 | Hero demo? | Problem slides -> sighted demo -> short blind demo -> why Kiro |
 | 11-04 | Catalog source? | USDA FDC + CNF + fictional brands, 10 items |
 | 11-04 | Search store? | D1 first, Neon if needed |
@@ -68,6 +85,32 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | 11-04 | ext-src in git? | Already ignored (.gitignore: `ext-src/`) |
 | 11-04 | Narrator / name / startup site? | User narrates / Virtual Mart / user handles startup |
 | 11-04 | Build order? | Phase 1 no 3D, phase 2 blind, phase 3 3D |
+| 11-04 | Screen reader vs store assistant voice? | Store assistant talks; screen reader quiet during push-to-talk and store assistant speech; screen reader for cart browsing |
+| 11-04 | Blind push-to-talk? | Hold a key; letters or arrows, no function keys |
+| 11-04 | Confirm cart actions? | Always yes/no; numbered options when ambiguous |
+| 11-04 | Store assistant LLM? | Cheapest first |
+| 11-04 | Deadlines? | P1+P2 Nov 8, P3 Nov 15, all done Nov 25 |
+| 11-04 | Next step? | Read Kiro docs, then spikes outside main tree |
+| 11-04 | PTT keys? | F = store assistant, J = friends; arrows for cart; spike to confirm |
+| 11-04 | Spike location? | `.spikes/` in .gitignore |
+| 11-04 | Screen reader to test? | Built-in VoiceOver in Chrome on Mac only |
+| 11-04 | Secrets guard hook? | Removed. It blocked normal file edits; agent may read .env.local. Better hooks later |
+| 11-04 | Node tooling? | mise + pnpm/npm |
+| 11-04 | Spike 01 result? | F/J work with VoiceOver, Quick Nav on/off; search box ignores them |
+| 11-04 | Accidental taps? | Ignore holds under 250 ms (D22) |
+| 11-04 | Press feedback? | Spoken words, record after they finish (D23) |
+| 11-05 | Proceed with spikes? | Yes; spike 02a run, model choice and latency now open |
+| 11-05 | Name? | "Store assistant", not "clerk" (D25) |
+| 11-05 | Model? | glm-4.7-flash for now (re-decision requested after latency findings) |
+| 11-05 | Latency fix? | Both: faster turn + "Let me check" (D27) |
+| 11-05 | S2S? | Test S2S for judges; STT-LLM-TTS locally; compare cost (D26) |
+| 11-05 | Need a search engine for speed? | No, search is 0.02-0.16 ms (D28) |
+| 11-05 | Docs-sync automation? | Cheapest: stateless Stop shell hook (D29) |
+| 11-05 | Model re-decision? | gemma primary, glm fallback (D16) |
+| 11-05 | Next step? | Cloudflare only; Nova S2S pending after MVP; accuracy > cost > latency (D12, D26) |
+| 11-05 | Mic did not work in spoken test | Build a setup phase that checks mic + speakers before entry, with spoken and illustrated fix steps (D30) |
+| 11-05 | Drawings or screenshots? | Keep drawings |
+| 11-05 | Store page did not use mic; show what is happening | Fixed connect-before-start; show stage, pipeline steps, level, live transcript, conversation (D31) |
 
 ## 6. Checklist
 
@@ -75,10 +118,37 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 |------|--------|
 | PRD01, PRD02 (video), steering, evidence log | DONE |
 | ADR001 platform | DONE (draft) |
-| Read Kiro docs: custom agents, hooks, steering, specs, PBT, Crew app manifest/SDK | TODO |
+| Read Kiro docs: specs, PBT, steering, hook types, custom agents, memory, powers, Crew apps | DONE (plan in prd03-kiro-features.md) |
+| Read Kiro docs: Crew app manifest/SDK, workflows, skills | TODO |
+| docs/kiro/agents.md and hooks.md removed by user; use docs/kiro/index.md only | DONE |
+| Repo memory "virtual-mart-working-rules" saved (tag virtual-mart) | DONE |
+| Cloudflare credentials in repo-root `.env.local` (CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN); gitignored, never committed; account-owned token verified active | DONE |
+| Check API token permissions (Workers, DO, Workers AI, RealtimeKit) | TODO (first spike call) |
+| Node for agent shells: `mise exec node@24` (resolves v24.21.0, npm 11.19.0); pnpm needs node on PATH so run it through mise too | DONE |
+| Useful hooks (typecheck/lint after agent edits, tests after spec tasks, docs-sync reminder on Stop) | TODO (design with user before adding) |
+| Spike 01: VoiceOver in Chrome + hold F/J | DONE, PASS - .kiro/evidence/spikes/spike01-ptt-keys.md |
+| Minimum hold time before a channel opens (accidental taps) | DONE -> D22 |
+| Earcon vs spoken "store assistant on" at key press (mic would pick up our speech) | DONE -> D23 |
 | License proof: USDA FDC CC0 on an official USDA page; CNF on open.canada.ca under OGL-Canada | TODO |
 | Problem statement evidence (StatCan, CNIB, AODA/ADA grocery cases) | TODO |
-| Spike: `@cloudflare/voice` clerk with one tool (catalog search) - accuracy, cost, CPU time | TODO |
+| Spike 02a: store assistant LLM accuracy + cost, 5 models (text) | DONE - .kiro/evidence/spikes/spike02-store-assistant-llm.md |
+| Spike 02b: voice agent on Durable Object - text turns 15/15, decision median 1.8 s / p90 3.4 s, CPU max 41 ms | DONE (text) - .kiro/evidence/spikes/spike02b-store-assistant-voice.md |
+| Spike 02b spoken test: first attempt failed, microphone not available in Chrome (user, 11-05) -> built setup phase (D30) | DONE |
+| Spike 02b spoken test, attempt 2: setup passed, store page never opened the mic (startCall before WebSocket connected; library returns silently) -> fixed + pipeline/chat display added | DONE |
+| Spike 02b spoken test, attempt 3: STT accuracy, release-to-audio time, pronunciation, push-to-talk via mute | TODO (user, browser) |
+| Q-Y setup illustrations | DONE: keep drawings (no third-party trademarks) |
+| Microphone choice inside the app: VoiceClient always opens the default mic (agents/dist/voice/client.js _startMic), so picking a device needs a custom VoiceAudioInput | OPEN (phase 1 or later) |
+
+| Delete spike Worker vm-spike-store-assistant after spike 02b | TODO |
+| "What's in my cart?" answered in code (3.4 s with the model) | OPEN (proposal) |
+| Speech-friendly text before TTS ("per lb" -> "a pound") | OPEN (check in spoken test) |
+| Store assistant latency 7 s with the accurate models | DONE: hidden reasoning + 2 model calls; 2.5-2.8 s with gemma, thinking off (spike02 addendum) |
+| "Let me check" spoken filler while the assistant works (D27) | DONE (spike 02b; first sentence of every model turn) |
+| S2S cost research (Cloudflare, Nova Sonic, OpenAI, Gemini, xAI) | DONE (desk) - .kiro/evidence/research/r01-speech-to-speech-costs.md |
+| S2S spike: Nova Sonic accuracy (spike 02 eval + spoken tests), cost (tokens per second), Worker compatibility, push-to-talk fit | PENDING (after MVP) |
+| Docs-sync automation | DONE: Stop hook .kiro/hooks/docs-sync-check.json (D29) |
+| glm fallback when gemma errors or returns nothing (D16) | DONE (spike 02b; not triggered in 10 model turns) |
+| Eval check for invented product/brand names (phonellm said "SunRaya") | TODO |
 | Spike: RealtimeKit audio-only room with push-to-talk | TODO |
 | Spike: D1 search over 10 items | TODO |
 | Kiro spec for phase 1 (requirements -> design -> tasks) | TODO |
@@ -91,10 +161,24 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 
 - R3F v9 pairs with React 19 (https://r3f.docs.pmnd.rs/getting-started/introduction).
 - `@cloudflare/voice`: STT -> turn handler -> TTS on a Durable Object-backed Agent over WebSocket (https://blog.cloudflare.com/voice-agents/).
-- RealtimeKit audio-only participant $0.0005/min; audio/video $0.002/min (ext-src/cloudflare-docs/.../realtimekit/platform/pricing.mdx). Example: 3 friends x 60 min = $0.09.
+- RealtimeKit audio-only participant $0.0005/min; audio/video $0.002/min (ext-docs/cloudflare-docs/.../realtimekit/platform/pricing.mdx). Example: 3 friends x 60 min = $0.09.
 - Workers AI Deepgram Flux STT $0.0077/audio min (https://developers.cloudflare.com/workers-ai/models/flux/).
 - Kiro Crew apps: separate git repo with `app.json`; can bundle agents, skills, MCP servers, cron, UI pages, backends (https://kiro.dev/docs/crew/apps.md).
 - Kiro powers: Agent Plugins format (`plugin.json`, `skills/`, `mcp.json`); Neon power in registry (https://kiro.dev/docs/powers.md).
 - USDA FDC CC0: only a secondary source so far (https://yorkschool.libguides.com/fooddata-central). NOT yet verified on usda.gov.
 - CNF is published on open.canada.ca (https://open.canada.ca/data/fr/dataset/089885f9-ed53-44e6-854a-14d21a1ec2e0). Licence page not yet checked.
 - CNF data is largely derived from USDA SR up to SR27 (Health Canada CNF FAQ).
+
+## 8. Screen reader findings (blind mode)
+
+Scope (D20): Chrome on macOS with VoiceOver. NVDA notes below are kept for reference only.
+
+- VoiceOver is built into macOS (Command-F5 toggles it); nothing to install. Chrome does not include its own screen reader on Mac: it exposes the page to VoiceOver. ChromeVox is built into ChromeOS only; its old desktop extension is obsolete and delisted (https://issues.chromium.org/issues/566713014).
+- VoiceOver single-key Quick Nav (letters jump to headings/links) is toggled with VO-Q (https://support.apple.com/en-la/guide/voiceover/vo27943/mac). If a user has it on, F and J may be captured by VoiceOver. Spike checks both states.
+- F and J have raised bumps on US keyboards (home-row markers), so they are easy to find without looking.
+
+- NVDA "browse mode" captures single letters (H = heading, B = button, F = form field) and arrow keys for its own navigation, so a web page does not receive them. Sources: https://sites.google.com/jsd243.org/nvda-info/single-letter-commands, https://kindatechnical.com/web-development/lesson-97-screen-reader-testing-nvda-voiceover-and-aria-roles-in-practice.html
+- NVDA switches to "focus mode" automatically on interactive elements (text inputs etc.); in focus mode keys reach the page. Source: https://a11ysupport.io/learn/at/nvda
+- In browse mode, NVDA turns Space/Enter key presses into a click, so keydown/keyup "hold" may not fire. Source: StackOverflow 52261977 / 55656095 (community, needs spike).
+- I found no browser API that lets a web page pause or mute the user's screen reader. The app can only control what it sends (aria-live) and its own audio. Needs confirmation in the spike.
+- Implication: hold-to-talk with a letter or arrow key only works if the talk control puts NVDA in focus mode (e.g. a focused control with an application/interactive role). This is the first blind-mode spike.
