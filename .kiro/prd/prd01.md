@@ -65,6 +65,16 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | D23 | Press feedback | Spoken "store assistant on" / "friends on"; microphone starts recording only after that speech finishes, so our voice is not captured. Spoken "off" on release | CLOSED |
 | D30 | Setup phase (pre-join check) | Before entering the store, like Zoom / Meet: (1) Chrome may use the mic, (2) we can hear the shopper (level meter, "Hello Virtual Mart"), (3) the shopper can hear us (Y/N). Every step is spoken as well as shown. On failure: the exact cause (Chrome site block, macOS block, prompt closed, no mic, mic in use, silent mic) with numbered fix steps and an illustration; the page re-checks every 3 s and on permission change. The store page sends the shopper back to setup if setup was not passed in this tab, or the permission is withdrawn, or the call cannot open the mic | CLOSED (built in spike 02b) |
 | D31 | Visible pipeline | The store page always shows what is happening: connection, stage (recording / speech to text / assistant deciding / speaking), mic level while talking, live transcript, full conversation, and any error in plain words. Stage line is also a polite live region | CLOSED |
+| D32 | Voice call lifetime | One call per F press: the call opens on F (hidden behind the spoken "assistant on") and closes 20 s after the turn ends. No long muted calls (the speech-to-text socket dropped after ~7 min). Cost: speech-to-text is billed only while a call is open | CLOSED (user, 11-05), startup time to measure |
+| D33 | Voice cost caps | No call can stay open: browser caps (hold 30 s; end 15 s after release with no turn, 20 s after a turn, 120 s max, tab hidden ends call) and a server cap (150 s, forceEndCall). Worst case per call ~2.5 min x $0.0077 = ~$0.02 of speech-to-text | CLOSED (verified: server cap fired at 150 s) |
+| D34 | Push-to-talk mechanism | No mute. Custom audio input sends silence while F is not held, because speech-to-text closes 5 s after audio stops | CLOSED (supersedes mute in ADR001) |
+| D35 | Speech-friendly words | Every reply is rewritten just before speech: money, "per lb" -> "a pound", L -> litres, g -> grams. Screen keeps the original text | CLOSED |
+| D36 | When a request ends | The F key decides, not pauses: everything said while F is held is one request (long thinking pauses allowed), sent ~1.1-1.5 s after release. Hold cap stays 30 s (D33). Old "Flux ends at a pause" behaviour kept as a switchable mode | CLOSED (verified with a 17.5 s hold with 5 s and 10 s pauses) |
+| D37 | **WARNING: no Durable Object bill shocks** (user, 11-05) | Every Durable Object must go idle and stop billing when nobody uses it. Rules: (1) no loops: no self-rescheduling alarms, no `setInterval`, no retry without a cap; (2) every timer is a one-shot `setTimeout` cleared on call end; (3) anything that keeps a DO awake (`keepAlive()`, an open call) has a hard cap (calls: 150 s server cap, D33); (4) WebSockets use hibernation so an open idle page does not bill duration; (5) after every spike/deploy, check DO duration in the GraphQL analytics (`durableObjectsPeriodicGroups`) and record it; (6) the same caps apply to RealtimeKit rooms (participant minutes) | CLOSED (rule); idle-page hibernation check OPEN |
+| D38 | Friends room engine | RealtimeKit as the backend and core engine, official Core SDK `@cloudflare/realtimekit` (2.0.4, Apache-2.0, published by Cloudflare's npm accounts). Our code only adds the UI and push-to-talk. Voice-only preset `vm_voice_friend` (view type AUDIO_ROOM) | CLOSED |
+| D39 | J key behaviour | Hold J = your mic is on AND you hear the room. Release J = mic off AND you hear nothing. Store assistant (F) and room (J) audio are never on at the same time. Missing what a friend said while J is up is by design: the transcript has it (D40), and the store assistant's accuracy has priority over the room | CLOSED |
+| D40 | Room conversation log | RealtimeKit real-time transcription of what people say in the room (user, 11-05). Billed at Workers AI speech-to-text prices; transcription runs only for participants whose preset allows it (ext-docs/.../realtimekit/ai/transcription.mdx). Cost per talking minute and whether muted time is billed: to measure | CLOSED (choice), cost spike TODO |
+| D41 | API token for phase 1 | Use the existing account token (user, 11-05). It lives only in `.env.local` locally and as a Worker secret when deployed; never committed. Known risk (recorded, not acted on): a Worker that holds the token could leak it through a code bug (for example an error message or a log line that includes request data), and this token can manage everything on the account, which also hosts other projects. Revisit before the judge release | CLOSED (for now) |
 | D21 | Secrets/config files | `.env`, `.env.local`, `.env.<env>`, `.env.<env>.local`; no `.dev.vars` (Cloudflare skips .env files when .dev.vars exists). Only `.env.example` committed | CLOSED |
 | D20 | Supported platform | Desktop Chrome on macOS. Screen reader testing with built-in VoiceOver only (no install). No NVDA/Windows testing | CLOSED |
 
@@ -111,6 +121,24 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | 11-05 | Mic did not work in spoken test | Build a setup phase that checks mic + speakers before entry, with spoken and illustrated fix steps (D30) |
 | 11-05 | Drawings or screenshots? | Keep drawings |
 | 11-05 | Store page did not use mic; show what is happening | Fixed connect-before-start; show stage, pipeline steps, level, live transcript, conversation (D31) |
+| 11-05 | Commit? | Commit .kiro, .gitignore and the trashed docs only; never commit .spikes/ (commit e0440f5) |
+| 11-05 | Fix for "speech recognition connection lost" | Option 2: one call per F press (D32) |
+| 11-05 | Finish spike or build? | Finish: silence instead of mute (D34) + safe cost caps (D33); then review open phase 1 spikes |
+| 11-05 | Request cut off at a pause; "lb" | F release ends the request, keep old mode (D36); hold cap 30 s; speech rewrite (D35) |
+| 11-05 | Next? | RealtimeKit friends-room spike, then phase 1 spec |
+| 11-05 | Store assistant status? | Works; spike 02b closed |
+| 11-05 | Durable Object cost? | WARNING rule: no loops, every DO shuts down cleanly, caps everywhere (D37) |
+| 11-05 | Room UI kit or core? | RealtimeKit is the engine; start with the official Core SDK, only our UI on top (D38) |
+| 11-05 | J behaviour? | Hold = talk and hear; release = hear nothing; never with assistant audio (D39) |
+| 11-05 | Room log? | Transcription (D40, option 2) |
+| 11-05 | Spike 03 attempt 1: no audio | One laptop can't hold J in two windows; added test-only listen flag |
+| 11-05 | Spike 03 attempt 2: still no audio | Core SDK needs the official audio component; mic calls queued; deployed public links for two laptops |
+| 11-05 | Missing friend audio while J up? | By design; transcript covers it; assistant first (D39) |
+| 11-05 | Spike 03 result? | Works on two laptops; spike 03 closed. Asked: ready for phase 1? |
+| 11-05 | Delete spikes? | Delete on Cloudflare, keep all local code (done) |
+| 11-05 | Separate token? | Use the existing token for now (D41) |
+| 11-05 | USDA site unreachable for user too | USDA license stays OPEN; CNF proposed as primary source |
+| 11-05 | Next | Wrap up docs; user enables spec mode, then phase 1 spec |
 
 ## 6. Checklist
 
@@ -129,19 +157,33 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | Spike 01: VoiceOver in Chrome + hold F/J | DONE, PASS - .kiro/evidence/spikes/spike01-ptt-keys.md |
 | Minimum hold time before a channel opens (accidental taps) | DONE -> D22 |
 | Earcon vs spoken "store assistant on" at key press (mic would pick up our speech) | DONE -> D23 |
-| License proof: USDA FDC CC0 on an official USDA page; CNF on open.canada.ca under OGL-Canada | TODO |
+| License proof: CNF 2015 on open.canada.ca | DONE: license_id `ca-ogl-lgo`, "Open Government Licence - Canada" (open.canada.ca CKAN API, 11-05) |
+| License proof: USDA FDC CC0 on an official USDA page | OPEN: fdc.nal.usda.gov timed out and data.nal.usda.gov did not resolve, for the agent and the user (11-05); site may be down or moved. Proposal: make the Canadian Nutrient File (OGL-Canada, confirmed) the primary nutrition source; it is largely derived from USDA SR up to SR27 (Health Canada CNF FAQ). Re-check USDA later |
 | Problem statement evidence (StatCan, CNIB, AODA/ADA grocery cases) | TODO |
 | Spike 02a: store assistant LLM accuracy + cost, 5 models (text) | DONE - .kiro/evidence/spikes/spike02-store-assistant-llm.md |
 | Spike 02b: voice agent on Durable Object - text turns 15/15, decision median 1.8 s / p90 3.4 s, CPU max 41 ms | DONE (text) - .kiro/evidence/spikes/spike02b-store-assistant-voice.md |
 | Spike 02b spoken test: first attempt failed, microphone not available in Chrome (user, 11-05) -> built setup phase (D30) | DONE |
 | Spike 02b spoken test, attempt 2: setup passed, store page never opened the mic (startCall before WebSocket connected; library returns silently) -> fixed + pipeline/chat display added | DONE |
-| Spike 02b spoken test, attempt 3: STT accuracy, release-to-audio time, pronunciation, push-to-talk via mute | TODO (user, browser) |
+| Spike 02b spoken test, attempt 3: STT socket lost after a ~7 min muted call; F dead afterwards -> one call per F press (D32) | DONE (fix deployed) |
+| Spike 02b spoken test, attempt 4: turn 1 completed (first audio 659 ms after release); Flux STT closes 5.0 s after audio stops, so mute-based push-to-talk cuts replies and kills the call | DONE (finding) |
+| Push-to-talk by sending silence instead of muting (custom VoiceAudioInput) | DONE: STT stayed up 150 s with silence vs dropped at 5.0 s without (keepalive test) |
+| Spike 02b spoken test, attempt 5: repeated F presses, full reply playback, STT accuracy ("Tomatoes available."?) | TODO (user, browser) |
 | Q-Y setup illustrations | DONE: keep drawings (no third-party trademarks) |
 | Microphone choice inside the app: VoiceClient always opens the default mic (agents/dist/voice/client.js _startMic), so picking a device needs a custom VoiceAudioInput | OPEN (phase 1 or later) |
 
-| Delete spike Worker vm-spike-store-assistant after spike 02b | TODO |
+| Delete spike Worker vm-spike-store-assistant after spike 02b | DONE (11-05, wrangler delete; URL 404). Local code kept in .spikes/ |
 | "What's in my cart?" answered in code (3.4 s with the model) | OPEN (proposal) |
-| Speech-friendly text before TTS ("per lb" -> "a pound") | OPEN (check in spoken test) |
+| Speech-friendly text before TTS ("per lb" -> "a pound") | DONE (D35) |
+| Request cut off at a pause while F held | DONE (D36, hold mode) |
+| After the assistant lists products in its own words, "yes" has nothing to confirm (attempt 5, turn 2) | TODO (phase 1 spec) |
+| Spike 02b spoken test, attempt 6: hold mode with real voice | DONE: user confirmed "chat assistant works" (11-05). Spike 02b CLOSED |
+| Spike 03 friends room (RealtimeKit Core SDK) | DONE, PASS on two laptops (11-05) - .kiro/evidence/spikes/spike03-friends-room.md |
+| RealtimeKit server-side cap on room time (spike uses browser caps only) | TODO (phase 1) |
+| Room transcription (D40): enable on the voice preset, measure cost per talking minute and muted-time billing | TODO (spike 03, after audio works) |
+| Product question: with "hear only while holding J", a friend who talks while you are not holding J is missed | CLOSED: by design (user, 11-05); the room transcript holds what was said (D40); the store assistant takes priority |
+| Delete spike Worker vm-spike-friends-room and the RealtimeKit spike app after spike 03 | DONE (11-05): Worker deleted (URL 404). RealtimeKit API has no delete-app method (apps: list, get, update, create), so all 3 spike meetings set INACTIVE; empty app `vm-spike-friends-room` remains (free; user can delete in dashboard). Local code kept |
+| Dedicated least-privilege API token (Realtime + Workers AI only) before any Worker holds a token | POSTPONED: user chose the existing token for now (D41) |
+| Verify an open-but-idle store page lets the Durable Object hibernate (no duration billing) | OPEN (D37) |
 | Store assistant latency 7 s with the accurate models | DONE: hidden reasoning + 2 model calls; 2.5-2.8 s with gemma, thinking off (spike02 addendum) |
 | "Let me check" spoken filler while the assistant works (D27) | DONE (spike 02b; first sentence of every model turn) |
 | S2S cost research (Cloudflare, Nova Sonic, OpenAI, Gemini, xAI) | DONE (desk) - .kiro/evidence/research/r01-speech-to-speech-costs.md |

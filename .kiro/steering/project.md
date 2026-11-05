@@ -8,5 +8,6 @@
 - Shell tooling: Node via mise (`mise exec node@24 -- <cmd>`); package manager pnpm or npm. Load secrets into commands with `set -a; . ./.env.local; set +a`; never print secret values in chat or logs.
 - Secrets and config: .env files only (.env, .env.local, .env.<environment>, .env.<environment>.local). Never create .dev.vars: if it exists, Cloudflare ignores all .env files (ext-docs/cloudflare-docs/src/content/partials/workers/secrets-in-dev.mdx). Commit only .env.example.
 - Every asset, dataset and dependency must have a license that allows public open-source redistribution. Record it before use.
+- WARNING, Durable Object cost (PRD01 D37, ADR001): no loops (no self-rescheduling alarms, no setInterval, no uncapped retries); one-shot timers cleared on call end; every keep-awake path (keepAlive, open calls, RealtimeKit rooms) has a hard cap; idle WebSockets must hibernate; check DO duration in analytics after each deploy.
 - Accessibility is a product requirement, not polish: keyboard-only operation, screen-reader support, colour choices safe for colour-sensitive users.
 - Ask the user before any architecture, vendor or scope decision; offer 2-3 options with pros and cons.
