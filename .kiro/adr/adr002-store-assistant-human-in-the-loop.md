@@ -23,3 +23,7 @@ PRD01 D15: every cart change must be confirmed by the shopper with yes or no; am
 ## Alternatives considered
 - Let the LLM call add_to_cart after asking: rejected, the model could add without a yes.
 - Confirm through a second LLM call: rejected, slower and still a model judgement.
+
+## Update 2026-11-05 (PRD01 D49)
+
+The user chose to let the model decide what an answer means (yes, no, an option number, or unclear) instead of fixed word lists. Rule 3 above changes: the model classifies the answer; code still applies the change, only through the cart reducer, and only after a yes. After 2 unclear answers the question is cancelled. Cost: one extra model call on answer turns (about 1-2 s). The safety property (the cart changes only after a yes) stays and is tested with Kiro property-based tests.

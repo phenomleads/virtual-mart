@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "vm-voice-a11y",
+  "version": "1.0.0",
+  "description": "Accessibility rules for voice-first, keyboard-only web apps used with screen readers: push-to-talk keys, one announcer, quiet screen reader while speaking, focus, colour-safe status",
+  "author": {
+    "name": "phenomleads",
+    "url": "https://github.com/phenomleads/virtual-mart"
+  },
+  "keywords": ["accessibility", "a11y", "screen reader", "voiceover", "nvda", "keyboard", "push-to-talk", "aria-live", "focus", "contrast", "colour blind"],
+  "license": "MIT",
+  "homepage": "https://github.com/phenomleads/virtual-mart/tree/main/.kiro/powers/vm-voice-a11y",
+  "repository": "https://github.com/phenomleads/virtual-mart"
+}

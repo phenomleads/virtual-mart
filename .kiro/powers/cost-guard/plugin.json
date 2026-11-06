@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cost-guard",
+  "version": "1.0.0",
+  "description": "Prevents bill shocks in always-on voice apps: static checks for loops, uncapped timers, keep-awake paths and non-hibernating sockets, plus a post-deploy duration check",
+  "author": {
+    "name": "phenomleads",
+    "url": "https://github.com/phenomleads/virtual-mart"
+  },
+  "keywords": ["cost", "bill", "alarm", "keepalive", "keep awake", "timer", "setinterval", "settimeout", "websocket", "hibernate", "deploy", "duration"],
+  "license": "MIT",
+  "homepage": "https://github.com/phenomleads/virtual-mart/tree/main/.kiro/powers/cost-guard",
+  "repository": "https://github.com/phenomleads/virtual-mart"
+}

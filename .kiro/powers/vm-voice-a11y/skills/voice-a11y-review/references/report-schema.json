@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VoiceA11yReport",
+  "description": "JSON report printed by voice-a11y-review/scripts/check.mjs.",
+  "type": "object",
+  "required": ["metadata", "violations"],
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "required": ["paths", "timestamp", "filesScanned", "errorCount", "warningCount", "contrastPairsChecked"],
+      "properties": {
+        "paths": { "type": "array", "items": { "type": "string" } },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "filesScanned": { "type": "integer", "minimum": 0 },
+        "errorCount": { "type": "integer", "minimum": 0 },
+        "warningCount": { "type": "integer", "minimum": 0 },
+        "contrastPairsChecked": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "violations": { "type": "array", "items": { "$ref": "#/definitions/Violation" } }
+  },
+  "definitions": {
+    "Violation": {
+      "type": "object",
+      "required": ["rule", "severity", "file", "line", "issue", "fix"],
+      "properties": {
+        "rule": { "type": "string", "enum": ["VA-1", "VA-2", "VA-3", "VA-4", "VA-5", "VA-6"] },
+        "severity": { "type": "string", "enum": ["error", "warning"] },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "issue": { "type": "string" },
+        "fix": { "type": "string" },
+        "ratio": { "type": "number", "description": "Measured contrast ratio (VA-6 pairs only)." }
+      }
+    }
+  }
+}

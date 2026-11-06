@@ -4,7 +4,7 @@ Status: DRAFT (huddle in progress). Last synced: 2026-11-04. Nothing is final un
 
 ## 1. Problem and audience
 
-- Who: seniors and people with disabilities (sighted and blind/low-vision) in Toronto, Canada.
+- Who: seniors and people with disabilities (sighted and blind/low-vision) in Canada and the USA, with emphasis on Ontario and California (user, 11-05).
 - Why: freezing rain and snowstorms make in-person trips risky (fall injuries for seniors).
 - Why online grocery fails them (user thesis, each point needs a cited source before the pitch):
   1. Price (delivery and service fees).
@@ -25,8 +25,8 @@ Status: DRAFT (huddle in progress). Last synced: 2026-11-04. Nothing is final un
 
 | Phase | Scope | Users |
 |-------|-------|-------|
-| 1 | Core engine. 2D store UI (no 3D). Voice store assistant, cart, friends voice room. Any request ("tomato") shows matching items on screen while the store assistant speaks a summary: price, unit price, coupon, label warnings | Sighted |
-| 2 | Blind mode: same engine, fully hands-free guided voice. Store assistant reads, navigates and acts (add/remove cart, read cart, join friends room) with spoken confirmation. Screen reader only needed for setup | Blind / low vision |
+| 1 | Core engine. 2D store UI (no 3D). Voice store assistant, cart, voice chat room. Any request ("tomato") shows matching items on screen while the store assistant speaks a summary: price, unit price, coupon, label warnings | Sighted |
+| 2 | Blind mode: same engine, fully hands-free guided voice. Store assistant reads, navigates and acts (add/remove cart, read cart, join chat room) with spoken confirmation. Screen reader only needed for setup | Blind / low vision |
 | 3 | 3D store: waypoint navigation, shelves, R3F primitives + canvas textures + CC0 meshes. Sighted only; for Design/Innovation points | Sighted |
 | Deferred | Riddles/coupons game, delivery and fee splitting, employee training, real checkout, Halloween decor | - |
 
@@ -36,7 +36,7 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 
 | # | Topic | Decision | Status |
 |---|-------|----------|--------|
-| D1 | Judge access | Shared credentials, independent session per login, rate limiting with Durable Objects | CLOSED |
+| D1 | Judge access | Site password plus a username of at least 7 letters or digits; at most 10 usernames. Generous limits: 300 assistant turns and 60 chat room joins an hour per username, 2 tabs per username, 20 tabs total; 10 wrong passwords in 15 minutes locks that IP for 15 minutes (spec Q1, Q16, Q31) | CLOSED |
 | D2 | Halloween styling | Decorative only, at the end if needed | CLOSED |
 | D3 | Category | Resurrection leaning | OPEN |
 | D4 | Platform | Cloudflare (paid) + Neon now. Compare cost with AWS later and switch if cheaper/more accurate. No Cloudflare mention in video/pitch | CLOSED |
@@ -71,12 +71,27 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | D35 | Speech-friendly words | Every reply is rewritten just before speech: money, "per lb" -> "a pound", L -> litres, g -> grams. Screen keeps the original text | CLOSED |
 | D36 | When a request ends | The F key decides, not pauses: everything said while F is held is one request (long thinking pauses allowed), sent ~1.1-1.5 s after release. Hold cap stays 30 s (D33). Old "Flux ends at a pause" behaviour kept as a switchable mode | CLOSED (verified with a 17.5 s hold with 5 s and 10 s pauses) |
 | D37 | **WARNING: no Durable Object bill shocks** (user, 11-05) | Every Durable Object must go idle and stop billing when nobody uses it. Rules: (1) no loops: no self-rescheduling alarms, no `setInterval`, no retry without a cap; (2) every timer is a one-shot `setTimeout` cleared on call end; (3) anything that keeps a DO awake (`keepAlive()`, an open call) has a hard cap (calls: 150 s server cap, D33); (4) WebSockets use hibernation so an open idle page does not bill duration; (5) after every spike/deploy, check DO duration in the GraphQL analytics (`durableObjectsPeriodicGroups`) and record it; (6) the same caps apply to RealtimeKit rooms (participant minutes) | CLOSED (rule); idle-page hibernation check OPEN |
-| D38 | Friends room engine | RealtimeKit as the backend and core engine, official Core SDK `@cloudflare/realtimekit` (2.0.4, Apache-2.0, published by Cloudflare's npm accounts). Our code only adds the UI and push-to-talk. Voice-only preset `vm_voice_friend` (view type AUDIO_ROOM) | CLOSED |
+| D38 | Chat room engine | RealtimeKit as the backend and core engine, official Core SDK `@cloudflare/realtimekit` (2.0.4, Apache-2.0, published by Cloudflare's npm accounts). Our code only adds the UI and push-to-talk. Voice-only preset `vm_voice_friend` (view type AUDIO_ROOM) | CLOSED |
 | D39 | J key behaviour | Hold J = your mic is on AND you hear the room. Release J = mic off AND you hear nothing. Store assistant (F) and room (J) audio are never on at the same time. Missing what a friend said while J is up is by design: the transcript has it (D40), and the store assistant's accuracy has priority over the room | CLOSED |
 | D40 | Room conversation log | RealtimeKit real-time transcription of what people say in the room (user, 11-05). Billed at Workers AI speech-to-text prices; transcription runs only for participants whose preset allows it (ext-docs/.../realtimekit/ai/transcription.mdx). Cost per talking minute and whether muted time is billed: to measure | CLOSED (choice), cost spike TODO |
-| D41 | API token for phase 1 | Use the existing account token (user, 11-05). It lives only in `.env.local` locally and as a Worker secret when deployed; never committed. Known risk (recorded, not acted on): a Worker that holds the token could leak it through a code bug (for example an error message or a log line that includes request data), and this token can manage everything on the account, which also hosts other projects. Revisit before the judge release | CLOSED (for now) |
+| D41 | API token for phase 1 | Use the existing account token (user, 11-05). It lives only in `.env.local` locally and in Cloudflare Secrets Store (bound to the Worker) when deployed (user, 11-05); never committed. Known risk (recorded, not acted on): a Worker that holds the token could leak it through a code bug (for example an error message or a log line that includes request data), and this token can manage everything on the account, which also hosts other projects. Revisit before the judge release | CLOSED (for now) |
+| D42 | Naming | The friends voice room is called the "chat room" everywhere; spoken cue "chat room on" (user, 11-05) | CLOSED |
+| D43 | Guided first-use tour | Interactive spoken walkthrough after setup (F, J, cart), skippable, replayable; spec Requirement 16; keys, live vs simulated, in-house: spec Q32-Q34 | OPEN (details) |
+| D44 | Secrets in production | Cloudflare Secrets Store (beta, all accounts) bound to the Worker; .env.local for local only (user, 11-05) | CLOSED |
+| D45 | Storage | Per-user Durable Object SQLite holds cart, allergies and conversation for 30 days (about 1 MB total, inside the 5 GB included). Catalog in Cloudflare D1; Neon later if needed (spec Q9, Q15) | CLOSED |
+| D46 | Chat room | One default chat room for every signed-in user, at most 10 people, warning when full; 20-minute limit on browser and server; transcript kept 1 day; joins and leaves only in the chat log (spec Q2, Q3, Q5, Q6, Q26) | CLOSED |
+| D47 | Durable Object connections | No connection open more than 1 hour; the page closes it when the tab is hidden or the computer sleeps; next visit resumes from SQLite (spec Q7) | CLOSED |
+| D48 | Allergy profile | The store assistant asks about allergies first, saves them per user, and warns before proposing any product that conflicts. Catalog chosen for allergen variety: dairy, gluten, peanut, tree nuts, egg, soy (spec Q13, Requirement 17) | CLOSED |
+| D49 | Confirmation answers | The model decides whether an answer means yes, no, an option or unclear; the cart still changes only in code (cart reducer) after a yes. After 2 unclear answers the question is cancelled (spec Q20, Q23; updates ADR002) | CLOSED |
+| D50 | Key precedence | The key held first wins; the other does nothing until it is released. Holding F while the store assistant speaks stops the reply. Spoken cues: "store assistant enabled", "chat room enabled". No stage announcements (spec Q8, Q12; updates D23) | CLOSED |
+| D51 | Kiro features before coding | Custom agents a11y-reviewer and cost-auditor; shell-only hooks (shell guard, write guard, session context, verify after each spec task); our own powers cost-guard and vm-voice-a11y in .kiro/powers/ (no third-party powers); steering split into product/tech/structure + fileMatch + manual /rules-check; all 9 properties required; Analyze Requirements before task 2. Kiro artifacts use vendor-neutral names. (user 2026-11-06; .kiro/evidence/research/r02-kiro-features-plan.md K1-K7) |
+| D52 | Test and lint tools | Vitest 5.1.0 with two projects: unit (Node, fast-check) and worker (@cloudflare/vitest-plugin 1.6.0, the replacement for deprecated vitest-pool-workers; user 2026-11-06). Lint: oxlint 1.91.0 with all jsx-a11y rules (ESLint 9 is unsupported and the jsx-a11y plugin does not support ESLint 10; ADR001) |
+| D53 | Worker secrets allow-list | wrangler.jsonc `secrets.required` lists the only secrets Worker code may read. Without it, local dev loaded every .env.local key (including the account API token) into the Worker env; a test now fails if any credential reaches the Worker |
+| D54 | Test online, not on localhost | Latency and model behaviour are judged only on the deployed Worker (spike 02b; confirmed 2026-11-06: local gemma timed out, online 1-3 s). Local dev is for logic and UI only (user, 11-06) | CLOSED |
+| D55 | Secret names | VM_SITE_PASSWORD and VM_SESSION_KEY in the shared account Secrets Store; store id never in the repo (user, 11-06). User sets the real site password at the end | CLOSED |
+| D56 | Model call limits | 8 s per model turn, 4 s per answer classification, then the fallback once; claim guard blocks model text saying the cart changed (ADR002) | CLOSED |
 | D21 | Secrets/config files | `.env`, `.env.local`, `.env.<env>`, `.env.<env>.local`; no `.dev.vars` (Cloudflare skips .env files when .dev.vars exists). Only `.env.example` committed | CLOSED |
-| D20 | Supported platform | Desktop Chrome on macOS. Screen reader testing with built-in VoiceOver only (no install). No NVDA/Windows testing | CLOSED |
+| D20 | Supported platform | Desktop Chrome on Windows or macOS (user, 11-05; was macOS only). VoiceOver is the only screen reader tested so far; Windows screen reader is spec open question Q30 | CLOSED |
 
 ## 5. Question log
 
@@ -139,6 +154,14 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | 11-05 | Separate token? | Use the existing token for now (D41) |
 | 11-05 | USDA site unreachable for user too | USDA license stays OPEN; CNF proposed as primary source |
 | 11-05 | Next | Wrap up docs; user enables spec mode, then phase 1 spec |
+| 11-05 | 34 spec open questions | All answered; see requirements.md decisions and PRD01 D1, D45-D50 |
+| 11-05 | 20 people vs 10 usernames; D1 vs DO | 2 tabs per username share one assistant and cart (20 people max); user data in Durable Object SQLite, shared data (catalog, allergens) in D1; model reads yes/no answers |
+| 11-05 | Spec review comments | Canada + USA (Ontario, California); Chrome on Windows or macOS; chat room naming (D42); guided tour (D43); Secrets Store (D44); login method open (Q31) |
+| 11-05 | Open questions | 34 questions in .kiro/specs/phase1-core-engine/requirements.md, each with example, options, recommendation |
+| 11-06 | Use Kiro features before coding? | Yes, all recommendations: K1-K7 (D51) |
+| 11-06 | Third-party powers? | No; build our own inside .kiro/powers/ (D51) |
+| 11-06 | Agent name? | "cost-auditor", not tied to the hosting vendor (D51) |
+| 11-06 | Worker test runner? | @cloudflare/vitest-plugin, not the deprecated vitest-pool-workers (D52) |
 
 ## 6. Checklist
 
@@ -177,7 +200,7 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | Request cut off at a pause while F held | DONE (D36, hold mode) |
 | After the assistant lists products in its own words, "yes" has nothing to confirm (attempt 5, turn 2) | TODO (phase 1 spec) |
 | Spike 02b spoken test, attempt 6: hold mode with real voice | DONE: user confirmed "chat assistant works" (11-05). Spike 02b CLOSED |
-| Spike 03 friends room (RealtimeKit Core SDK) | DONE, PASS on two laptops (11-05) - .kiro/evidence/spikes/spike03-friends-room.md |
+| Spike 03 chat room (RealtimeKit Core SDK) | DONE, PASS on two laptops (11-05) - .kiro/evidence/spikes/spike03-friends-room.md |
 | RealtimeKit server-side cap on room time (spike uses browser caps only) | TODO (phase 1) |
 | Room transcription (D40): enable on the voice preset, measure cost per talking minute and muted-time billing | TODO (spike 03, after audio works) |
 | Product question: with "hear only while holding J", a friend who talks while you are not holding J is missed | CLOSED: by design (user, 11-05); the room transcript holds what was said (D40); the store assistant takes priority |
@@ -193,7 +216,7 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | Eval check for invented product/brand names (phonellm said "SunRaya") | TODO |
 | Spike: RealtimeKit audio-only room with push-to-talk | TODO |
 | Spike: D1 search over 10 items | TODO |
-| Kiro spec for phase 1 (requirements -> design -> tasks) | TODO |
+| Kiro spec for phase 1 (requirements -> design -> tasks) | IN PROGRESS: Kiro setup (task 0) and scaffold (task 1) done 2026-11-06, `pnpm run verify` green; next: Analyze Requirements (0.1), then task 2 |
 | Hooks: typecheck/lint on save, docs-sync reminder | TODO |
 | AWS cost comparison for voice and hosting | POSTPONED (after phase 1 works) |
 | Phase 2, phase 3 | POSTPONED |

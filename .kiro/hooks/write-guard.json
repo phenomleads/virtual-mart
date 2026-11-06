@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Write guard",
+      "trigger": "PreToolUse",
+      "description": "Before any file write or delete: blocks deletes (move to .trash/ instead), writes outside the project, inside .git/, or to .dev.vars; asks before writing .env files. Reads only the target path, never contents. Shell only, no credits.",
+      "matcher": "^(fs_write|fs_append|str_replace|delete_file|smart_relocate)$",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/scripts/write-guard.sh",
+        "timeout": 10
+      }
+    }
+  ]
+}

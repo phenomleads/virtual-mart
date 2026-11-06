@@ -14,7 +14,7 @@ Solo build, deadline 2026-12-04 14:00 PT (own target 2026-11-25). Priorities: co
 - LLM (PRD01 D16): gemma-4-26b with hidden reasoning off (`reasoningEffort: null`) is primary; glm-4.7-flash is the fallback when gemma errors or returns nothing. Hidden reasoning was the main cause of 7 s turns.
 - Priority order: accuracy > cost > latency (PRD01 D12).
 - Speech-to-speech: PENDING until a working MVP (PRD01 D26). Nova Sonic first; it must match the pipeline on the spike 02 eval before cost counts. Research: .kiro/evidence/research/r01-speech-to-speech-costs.md.
-- Friends room: Cloudflare RealtimeKit, audio-only preset, push-to-talk.
+- Chat room: Cloudflare RealtimeKit, audio-only preset, push-to-talk.
 - Rate limiting for shared judge login: Durable Objects.
 
 ## WARNING: Durable Object cost safety (PRD01 D37, user 2026-11-05)
@@ -27,13 +27,39 @@ Rules for every Durable Object we write:
 5. After each deploy, check `durableObjectsPeriodicGroups` (duration, activeTime) in the GraphQL analytics API and record it.
 Evidence 2026-11-05 (all spike testing, account-wide, hourly): 09:00 1,979 requests / 46.0 GB-s / 359 s active; 10:00 1,984 / 30.2 GB-s / 236 s; 11:00 571 / 7.3 GB-s / 56 s. 400,000 GB-s are included each month on the paid plan, so a full day of testing used about 0.02% of it.
 
-## Friends room (PRD01 D38, D39)
+## Chat room (PRD01 D38, D39)
 - Engine: RealtimeKit with the official Core SDK `@cloudflare/realtimekit` 2.0.4 (Apache-2.0). Voice preset `vm_voice_friend` (view type AUDIO_ROOM, cloned from `group_call_participant`; the create-preset API docs list only GROUP_CALL, LIVESTREAM, LIVESTREAMER, WEBINAR, but AUDIO_ROOM was accepted).
 - Playback: the Core SDK does not play remote audio; use the official `rtk-participants-audio` component from `@cloudflare/realtimekit-ui` (repo Apache-2.0) and nothing else from the UI kit. Mic enable/disable calls must not overlap (SDK error ERR1100), so they are queued.
 - Hold J: `self.enableAudio()` + remote audio tracks `enabled = true`. Release: `self.disableAudio()` + remote tracks `enabled = false` (hear nothing). F and J never active together.
 - Cost: audio-only participant $0.0005/min. Caps: hold 30 s, leave after 10 min without J, leave at 30 min, leave on page close; server-side cap TODO (phase 1).
-- Join tokens are minted server-side with an API token. Spike minted them on the laptop. Phase 1 Worker uses the existing account token as a Worker secret (PRD01 D41, user choice); a narrower token is postponed, risk recorded in D41.
+- Join tokens are minted server-side with an API token. Spike minted them on the laptop. Phase 1 Worker uses the existing account token in Cloudflare Secrets Store (PRD01 D41, D44); a narrower token is postponed, risk recorded in D41.
 - Spike cleanup 2026-11-05: both spike Workers deleted; RealtimeKit has no delete-app API, so spike meetings were set INACTIVE and the empty app remains.
+
+## Tech stack (PRD01 D5, spikes 02b and 03; versions checked on npm 2026-11-06 at scaffold, pinned exactly in package.json)
+
+| Layer | Choice | Version | Licence / notes |
+|-------|--------|---------|-----------------|
+| Language | TypeScript | 5.9.3 (7.0.2 exists; pinned per user) | Apache-2.0 |
+| UI | React, react-dom | 19.3.1 | MIT |
+| Routing | TanStack Router + router-plugin (file routes) | 1.170.46 / 1.168.48 | MIT |
+| Build | Vite + @vitejs/plugin-react + @cloudflare/vite-plugin | 8.3.6 / 6.2.1 / 1.67.0 | MIT |
+| API on the edge | Hono on Cloudflare Workers | 4.13.16 | MIT |
+| Deploy tool | wrangler | 4.158.0 | MIT OR Apache-2.0 |
+| Store assistant | Agents SDK `agents/voice` on Durable Objects | agents 0.33.0 | MIT; `@cloudflare/voice` deprecated |
+| LLM calls | AI SDK `ai` + `agents/models/ai-sdk` createAI | ai 7.0.163 | Apache-2.0 |
+| Schemas | zod | 4.6.7 | MIT |
+| Speech to text | Workers AI Deepgram Flux | @cf/deepgram/flux | $0.0077 / audio min |
+| LLM | gemma-4-26b (primary), glm-4.7-flash (fallback), reasoning off | Workers AI | D16 |
+| Text to speech | Workers AI Deepgram Aura-1 | @cf/deepgram/aura-1 | $0.015 / 1k characters |
+| Chat room | RealtimeKit Core SDK + `rtk-participants-audio` only | @cloudflare/realtimekit 2.0.4, realtimekit-ui 2.0.3 | Apache-2.0 (licence file in the GitHub repo; package.json has none) |
+| Secrets | Cloudflare Secrets Store (prod), .env.local (local tooling only) | beta | D44; Worker reads only names in wrangler.jsonc `secrets.required` |
+| Unit and property tests | Vitest (`unit` project, Node) + fast-check | 5.1.0 / 4.10.2 | MIT |
+| Worker tests | @cloudflare/vitest-plugin (`worker` project, `remoteBindings: false`) | 1.6.0 | MIT; replaces deprecated @cloudflare/vitest-pool-workers (npm deprecation notice: renamed) |
+| Lint | oxlint, all 36 jsx-a11y rules + react hooks rules | 1.91.0 | MIT; chosen over ESLint because eslint-plugin-jsx-a11y 6.10.2 supports ESLint up to 9 and ESLint 9 is marked unsupported on npm |
+| 3D (phase 3 only) | React Three Fiber | v9 | MIT |
+| Node tooling | Node 24 via mise, pnpm | pnpm 11.20.0 | `mise exec node@24 -- pnpm ...` |
+
+Repair note 2026-11-06: rows from "Text to speech" down were garbled by an earlier shell edit (copy kept in .trash/2026-11-06-adr001-before-table-repair/). Rows rebuilt from PRD01, spike 03 evidence and the prices in r01.
 
 ## Cost model (per store assistant turn, list prices 2026-11-04)
 | Part | Price | Per turn estimate |
@@ -60,3 +86,9 @@ TTS dominates. Open: whether Flux bills for audio sent or for the whole open ses
 | RealtimeKit room spike (spike 03) | DONE, PASS on two laptops |
 | Idle WebSocket hibernation check (D37) | OPEN |
 | AWS Nova Sonic / Omni accuracy + cost check | PENDING (after MVP) |
+
+## Update 2026-11-05 (spec decisions, PRD01 D45-D47)
+
+- Storage: per-user Durable Object SQLite for cart, allergies and conversation (30 days); catalog in Cloudflare D1; Neon later if needed.
+- Connections: no Durable Object connection open more than 1 hour; the page closes it when the tab is hidden or the computer sleeps; the next visit resumes from SQLite.
+- Chat room: one default room, at most 10 people, 20-minute limit on browser and server, transcript deleted after 1 day.
