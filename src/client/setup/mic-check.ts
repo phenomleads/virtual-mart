@@ -74,9 +74,9 @@ const SYSTEM_BLOCKED: Record<Platform, Fix> = {
       "Click Privacy and security, then Microphone.",
       "Turn on Microphone access.",
       "Scroll down and turn on Let desktop apps access your microphone. Chrome is a desktop app.",
-      "Come back to this page and press Enter.",
+      "Come back to this page and choose Check again.",
     ],
-    spoken: "Windows is not letting Chrome use the microphone. Press the Windows key and I to open Settings. Choose Privacy and security, then Microphone. Turn on Microphone access, and turn on Let desktop apps access your microphone. Then come back and press Enter.",
+    spoken: "Windows is not letting Chrome use the microphone. Press the Windows key and I to open Settings. Choose Privacy and security, then Microphone. Turn on Microphone access, and turn on Let desktop apps access your microphone. Then come back and choose Check again.",
   },
 };
 
@@ -87,20 +87,20 @@ export function fixFor(problem: MicProblem, platform: Platform): Fix {
     case "system-blocked":
       return SYSTEM_BLOCKED[platform];
     case "dismissed":
-      return { title: "The microphone question was closed", steps: ["Press Enter to ask again.", "When Chrome asks, choose Allow while visiting the site."], spoken: "The microphone question was closed. Press Enter to ask again, then choose Allow while visiting the site." };
+      return { title: "The microphone question was closed", steps: ["Choose Check again.", "When Chrome asks, choose Allow while visiting the site."], spoken: "The microphone question was closed. Choose Check again, then choose Allow while visiting the site." };
     case "no-device":
-      return { title: "No microphone found", steps: ["Plug in a headset or microphone, or turn on your Bluetooth headset.", "Press Enter to check again."], spoken: "I cannot find a microphone. Plug in a headset or microphone, then press Enter to check again." };
+      return { title: "No microphone found", steps: ["Plug in a headset or microphone, or turn on your Bluetooth headset.", "Choose Check again."], spoken: "I cannot find a microphone. Plug in a headset or microphone, then choose Check again." };
     case "in-use":
-      return { title: "Another app is using the microphone", steps: ["Close apps that use the microphone, like Zoom, Teams or FaceTime.", "Press Enter to check again."], spoken: "Another app may be using the microphone. Close apps like Zoom or Teams, then press Enter to check again." };
+      return { title: "Another app is using the microphone", steps: ["Close apps that use the microphone, like Zoom, Teams or FaceTime.", "Choose Check again."], spoken: "Another app may be using the microphone. Close apps like Zoom or Teams, then choose Check again." };
     case "silent":
       return {
         title: "We can't hear you yet",
         steps: [
           "Check the mute switch on your headset or its cable.",
           platform === "mac" ? "Apple menu, System Settings, Sound, Input: pick your microphone and check the level moves when you talk." : "Settings, System, Sound, Input: pick your microphone and check the level moves when you talk.",
-          "Press Enter to try again.",
+          "Choose Try recording again.",
         ],
-        spoken: "I can't hear you yet. Check the mute switch on your headset, and check your sound input settings. Then press Enter and talk again.",
+        spoken: "I can't hear you yet. Check the mute switch on your headset, and check your sound input settings. Then choose Try recording again.",
       };
     case "unknown":
       return { title: "Something went wrong with the microphone", steps: ["Reload the page.", "If it keeps happening, restart Chrome."], spoken: "Something went wrong with the microphone. Reload the page, or restart Chrome." };

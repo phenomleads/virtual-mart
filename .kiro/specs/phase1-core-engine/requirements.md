@@ -99,14 +99,15 @@ Stack (D5): TypeScript 5.9, React 19, TanStack Router, Hono on Cloudflare Worker
 
 #### Acceptance Criteria
 
-1. WHILE the Hearing_Check runs, THE Setup_Page SHALL show a live microphone level meter.
-2. WHEN the Hearing_Check detects at least 0.4 seconds of speech within 10 seconds, THE Setup_Page SHALL keep recording until 1.2 seconds of silence (at most 8 seconds) and then offer buttons to play the recording, confirm it was heard (available after one full playback) or record again; nothing plays and no step starts on its own (values from spike 02b; playback added by the user 2026-11-06).
-3. IF the Hearing_Check detects less than 0.4 s of speech within 10 seconds of its start, THEN THE Setup_Page SHALL report the silent microphone cause with numbered fix steps (mute switch, wrong input device) (how the check is repeated: Open question Q17).
-4. WHEN the Hearing_Check passes, THE Setup_Page SHALL start the Speaker_Check, speak a question, and accept Y as heard and N as not heard (other keys or no answer: Open question Q18).
-5. IF the Shopper answers N in the Speaker_Check, THEN THE Setup_Page SHALL show numbered fix steps for speaker output and offer to repeat the Speaker_Check (repeat mechanism not backed by PRD01: Open question Q17).
-6. THE Setup_Page SHALL speak every instruction and every fix step as well as show it on screen.
-7. WHEN all three checks pass, THE Setup_Page SHALL record a Setup_Pass, valid only in the current browser tab, and offer entry to the Store_Page.
-8. WHEN the recording has played back, THE Setup_Page SHALL wait for the Shopper to choose to continue, record again or play it again, and SHALL NOT start the Speaker_Check before the Shopper continues; the Hearing_Check passes when the Shopper continues (user, 2026-11-06).
+Changed by the user 2026-11-06: one recording step replaces the separate hearing and speaker checks, because hearing the playback proves both the microphone and the speakers. The shopper controls when recording starts and stops.
+
+1. WHILE the Hearing_Check records, THE Setup_Page SHALL show a live microphone level meter and a Stop recording button.
+2. WHEN the Shopper chooses Start recording, THE Setup_Page SHALL record until the Shopper chooses Stop recording, or for at most 15 seconds, and SHALL speak nothing while recording.
+3. IF the recording holds less than 0.4 seconds of speech, THEN THE Setup_Page SHALL report the silent microphone cause with numbered fix steps (mute switch, wrong input device) and offer Try recording again.
+4. WHEN a recording holds at least 0.4 seconds of speech, THE Setup_Page SHALL offer Play my recording, Record again, and I heard my voice: enter the store; nothing SHALL play or proceed on its own.
+5. THE Setup_Page SHALL enable I heard my voice only after the recording has played to the end at least once; IF playback fails, THEN THE Setup_Page SHALL show speaker fix steps.
+6. THE Setup_Page SHALL speak every instruction and every fix step as well as show it on screen, and SHALL name buttons rather than keys in its instructions.
+7. WHEN the Shopper chooses I heard my voice, THE Setup_Page SHALL record a Setup_Pass that lasts only for the current page load (a reload or new visit runs setup again) and SHALL open the Store_Page.
 
 ### Requirement 4: Store page entry gate (D30)
 
