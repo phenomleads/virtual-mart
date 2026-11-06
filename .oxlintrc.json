@@ -103,7 +103,8 @@
   "overrides": [
     {
       "files": [
-        "test/**/*.ts"
+        "test/**/*.ts",
+        "scripts/**/*.mjs"
       ],
       "rules": {
         "eslint/no-await-in-loop": "off"
