@@ -104,6 +104,7 @@
     {
       "files": [
         "test/**/*.ts",
+        "src/**/*.test.ts",
         "scripts/**/*.mjs"
       ],
       "rules": {

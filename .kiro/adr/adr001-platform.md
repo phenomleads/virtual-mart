@@ -34,6 +34,7 @@ Evidence 2026-11-05 (all spike testing, account-wide, hourly): 09:00 1,979 reque
 - Cost: audio-only participant $0.0005/min. Caps: hold 30 s, leave after 10 min without J, leave at 30 min, leave on page close; server-side cap TODO (phase 1).
 - Join tokens are minted server-side with an API token. Spike minted them on the laptop. Phase 1 Worker uses the existing account token in Cloudflare Secrets Store (PRD01 D41, D44); a narrower token is postponed, risk recorded in D41.
 - Spike cleanup 2026-11-05: both spike Workers deleted; RealtimeKit has no delete-app API, so spike meetings were set INACTIVE and the empty app remains.
+- Phase 1 build 2026-11-06 (PRD01 D57): app `virtual-mart` b581b1d2, preset `vm_voice_chat`, meeting bbba79a1 (ids in wrangler.jsonc vars; created by scripts/realtime-setup.mjs). Answers to design risks Q5: join tokens are JWTs valid 100 days and cannot be shortened (concepts/participant.mdx), so the 20-minute limit uses POST .../meetings/{id}/active-session/kick with custom_participant_ids; the room size comes from GET .../active-session (live_participants; 404 = empty). Returning shoppers reuse their participant record via the refresh-token endpoint. Code: src/server/realtime.ts, src/client/room/.
 
 ## Tech stack (PRD01 D5, spikes 02b and 03; versions checked on npm 2026-11-06 at scaffold, pinned exactly in package.json)
 

@@ -5,6 +5,8 @@ interface VirtualMartSecrets {
   SITE_PASSWORD: SecretsStoreSecret;
   /** HMAC key for the session cookie. */
   SESSION_KEY: SecretsStoreSecret;
+  /** Cloudflare API token used to mint chat room join tokens and enforce the room cap (D41). */
+  RTK_API_TOKEN: SecretsStoreSecret;
 }
 
 declare namespace Cloudflare {

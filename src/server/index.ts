@@ -7,6 +7,7 @@ import { z } from "zod";
 import { normalizeUsername } from "../shared/username";
 import { loadProducts } from "./catalog-repo";
 import { passwordMatches } from "./password";
+import { liveParticipants, roomConfig } from "./realtime";
 import { endSession, readSession, startSession } from "./session";
 
 export { Registry } from "./registry";
@@ -56,6 +57,39 @@ app.use("/api/*", async (c, next) => {
 app.get("/api/session", (c) => c.json({ ok: true, username: c.get("username") }));
 
 app.get("/api/catalog", async (c) => c.json({ ok: true, products: await loadProducts(c.env.DB) }));
+
+// Chat room join token (Requirement 10.3, 10.11-10.13, 1.6). Tokens are minted on the server only.
+app.post("/api/room/token", async (c) => {
+  const username = c.get("username");
+  let live: number;
+  try {
+    live = await liveParticipants(await roomConfig(c.env));
+  } catch (err) {
+    console.error(JSON.stringify({ event: "room_status_failed", cause: String(err) }));
+    return c.json({ ok: false, message: "The chat room is not available right now. Please try again in a minute." }, 503);
+  }
+  const registry = c.env.Registry.getByName("main");
+  const slot = await registry.reserveRoomSlot(username, live, Date.now());
+  if (!slot.ok) return c.json({ ok: false, message: "The chat room is full: 10 people are in it. Please try again later." }, 409);
+  try {
+    const join = await c.env.ShopperAgent.getByName(username).joinRoom();
+    if (!join.ok) {
+      await registry.releaseRoomSlot(username);
+      return c.json({ ok: false, message: "That's a lot of chat room visits for one hour. Please take a break and try again later." }, 429);
+    }
+    return c.json({ ok: true, token: join.token });
+  } catch (err) {
+    await registry.releaseRoomSlot(username);
+    console.error(JSON.stringify({ event: "room_join_failed", cause: String(err) }));
+    return c.json({ ok: false, message: "The chat room is not available right now. Please try again in a minute." }, 503);
+  }
+});
+
+app.post("/api/room/leave", async (c) => {
+  const username = c.get("username");
+  await Promise.all([c.env.ShopperAgent.getByName(username).leaveRoom(), c.env.Registry.getByName("main").releaseRoomSlot(username)]);
+  return c.json({ ok: true });
+});
 
 // The shopper may only open their own ShopperAgent: the instance name in the URL must be their username.
 async function authorizeAgent(c: AppContext, route: { className: string; name: string }): Promise<Response | undefined> {

@@ -3,6 +3,7 @@
 import type { Product } from "../../shared/catalog";
 import { formatDollars } from "../../shared/money";
 import type { CartView } from "../../shared/protocol";
+import type { RoomSnapshot } from "../room/room-controller";
 import { STAGE_TEXT, type ConversationLine, type Stage } from "./store-session";
 
 const STEPS: { stage: Stage; label: string }[] = [
@@ -91,6 +92,51 @@ export function CartList({ cart }: { cart: CartView | null }) {
             <strong>Total:</strong> {formatDollars(cart.totalCents)} for {cart.itemCount} item{cart.itemCount === 1 ? "" : "s"}
           </p>
         </>
+      )}
+    </section>
+  );
+}
+
+/** Chat room: who is in it and the chat log (transcript, joins, leaves). Never announced (Q26). */
+export function ChatRoomPanel({ room }: { room: RoomSnapshot }) {
+  const status = { out: "You are not in the chat room. Hold J to join.", joining: "Joining the chat room...", in: room.talking ? "You are talking and listening (J held)." : "You are in the chat room. Hold J to talk and listen." }[room.status];
+  return (
+    <section aria-labelledby="room-title">
+      <h2 id="room-title">Chat room</h2>
+      <p className="stage" data-stage={room.talking ? "recording" : "idle"}>
+        {room.talking ? "▶ " : ""}
+        {status}
+      </p>
+      {room.people.length > 0 && (
+        <>
+          <h3>People here ({room.people.length} of 10)</h3>
+          <ul>
+            {room.people.map((p) => (
+              <li key={p.name}>
+                {p.name}
+                {p.talking ? " (talking)" : ""}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h3>Chat log</h3>
+      {room.log.length === 0 ? (
+        <p>Nothing yet.</p>
+      ) : (
+        <ol className="conversation" aria-label="Chat log">
+          {room.log.map((l) => (
+            <li key={l.id} data-role={l.kind}>
+              {l.kind === "said" ? (
+                <>
+                  <strong>{l.who}:</strong> {l.text}
+                </>
+              ) : (
+                <em>{l.text}</em>
+              )}
+            </li>
+          ))}
+        </ol>
       )}
     </section>
   );

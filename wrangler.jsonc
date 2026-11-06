@@ -23,6 +23,15 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShopperAgent", "Registry"] }],
   // The browser app is served as static assets; only API and agent paths reach the Worker.
   "assets": { "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/agents/*"] },
-  "observability": { "enabled": true }
-  // Secrets Store binding (session HMAC key, site password) is added in task 5.2 once the store id is known.
+  "observability": { "enabled": true },
+  // Chat room (task 9.1): identifiers only, created by scripts/realtime-setup.mjs. The API token that
+  // mints join tokens is the Secrets Store secret VM_RTK_API_TOKEN (bound in vite.config.ts, PRD01 D41).
+  // Secrets Store bindings (VM_SITE_PASSWORD, VM_SESSION_KEY, VM_RTK_API_TOKEN) are added in vite.config.ts
+  // so the store id stays out of the repo (D55).
+  "vars": {
+    "CF_ACCOUNT_ID": "3c698eddbe5f501b68691a661dfb3cd5",
+    "RTK_APP_ID": "b581b1d2-aaf3-48e1-a872-c8c4274bb2f9",
+    "RTK_MEETING_ID": "bbba79a1-1144-4056-bd74-6c1ad89e6fd0",
+    "RTK_PRESET": "vm_voice_chat"
+  }
 }

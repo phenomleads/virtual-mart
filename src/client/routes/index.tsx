@@ -5,7 +5,7 @@ import { api } from "../api";
 import { micPermission } from "../setup/mic-check";
 import { setupPass } from "../setup/setup-pass";
 import { StatusAnnouncer } from "../status/StatusAnnouncer";
-import { CartList, Conversation, PipelineDisplay, ProductList } from "../store/components";
+import { CartList, ChatRoomPanel, Conversation, PipelineDisplay, ProductList } from "../store/components";
 import { OPENING_MESSAGE, StoreSession } from "../store/store-session";
 import { usePageHeading } from "../use-page-heading";
 
@@ -42,6 +42,7 @@ function StorePage() {
 
 function StoreView({ session, username }: { session: StoreSession; username: string }) {
   const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const room = useSyncExternalStore(session.room.subscribe, session.room.getSnapshot);
   const navigate = useNavigate();
   const heading = usePageHeading();
 
@@ -89,6 +90,7 @@ function StoreView({ session, username }: { session: StoreSession; username: str
         <div>
           <CartList cart={snap.cart} />
           <ProductList products={snap.products} />
+          <ChatRoomPanel room={room} />
         </div>
       </div>
     </>

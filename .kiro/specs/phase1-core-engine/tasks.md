@@ -13,70 +13,70 @@
   - [x] 1.3 Add Vitest (unit + worker projects, @cloudflare/vitest-plugin) and fast-check; oxlint; `pnpm run verify`; PostTaskExec hook runs verify after each task
     - _Requirements: Testing Strategy_
 
-- [ ] 2. Pure logic (no network), promoted from spike code after review
-  - [ ] 2.1 Cart_Reducer: add, remove, set quantity; whole cents; merge same product; 1-20 per line
+- [x] 2. Pure logic (no network), promoted from spike code after review
+  - [x] 2.1 Cart_Reducer: add, remove, set quantity; whole cents; merge same product; 1-20 per line
     - _Requirements: 8.10, 8.11, 8.12, 14 (Q14), Q22_
-  - [ ] 2.2 Property tests: Property 1 (cart changes only after a yes) and Property 2 (cart invariant)
+  - [x] 2.2 Property tests: Property 1 (cart changes only after a yes) and Property 2 (cart invariant)
     - _Requirements: 8.11, 8.12_
-  - [ ] 2.3 Speech_Rewriter: money in words, "per pound", litres, grams
+  - [x] 2.3 Speech_Rewriter: money in words, "per pound", litres, grams
     - _Requirements: 7.7, 7.8_
-  - [ ] 2.4 Property test: Property 5 (rewriter stable)
+  - [x] 2.4 Property test: Property 5 (rewriter stable)
     - _Requirements: 7.9_
-  - [ ] 2.5 Key state machine: 250 ms hold, first key wins, ignore modifiers, F interrupts reply
+  - [x] 2.5 Key state machine: 250 ms hold, first key wins, ignore modifiers, F interrupts reply
     - _Requirements: 5.1-5.13_
-  - [ ] 2.6 Property test: Property 6 (F and J never both active)
+  - [x] 2.6 Property test: Property 6 (F and J never both active)
     - _Requirements: 5.10_
 
-  - [ ] 2.7 Timer registry: one-shot timers only, every id tracked, clearAll on end
+  - [x] 2.7 Timer registry: one-shot timers only, every id tracked, clearAll on end
     - _Requirements: 15.1, 15.2_
-  - [ ] 2.8 Property test: Property 8 (no leaked timers)
+  - [x] 2.8 Property test: Property 8 (no leaked timers)
     - _Requirements: 15.3_
-  - [ ] 2.9 Mic call queue for the chat room (one call at a time, target the current J state)
+  - [x] 2.9 Mic call queue for the chat room (one call at a time, target the current J state)
     - _Requirements: 10.7_
-  - [ ] 2.10 Property test: Property 7 (mic matches J)
+  - [x] 2.10 Property test: Property 7 (mic matches J)
     - _Requirements: 10.8_
-  - [ ] 2.11 Allergy matcher: product allergens vs saved allergies, warning text
+  - [x] 2.11 Allergy matcher: product allergens vs saved allergies, warning text
     - _Requirements: 17.3_
-  - [ ] 2.12 Property test: Property 4 (warning before question)
+  - [x] 2.12 Property test: Property 4 (warning before question)
     - _Requirements: 17.4_
 
-- [ ] 3. Checkpoint: all pure-logic tests pass; ask the user if questions arise
+- [x] 3. Checkpoint: all pure-logic tests pass; ask the user if questions arise
 
 - [ ] 4. Catalog in D1
-  - [ ] 4.1 Choose 10 products covering dairy, gluten, peanut, tree nuts, egg, soy; take nutrition from the Canadian Nutrient File; record each CNF food code and the licence
+  - [ ] 4.1 Choose 10 products covering dairy, gluten, peanut, tree nuts, egg, soy; take nutrition from the Canadian Nutrient File; record each CNF food code and the licence PARTIAL 2026-11-06: 10 fictional products covering all six allergens are in D1; CNF food codes and nutrition not added yet.
     - _Requirements: 9.1, 9.2, 9.9, Q13_
-  - [ ] 4.2 D1 schema migration and seed; GET /api/catalog; search function (keyword match, swappable later)
+  - [x] 4.2 D1 schema migration and seed; GET /api/catalog; search function (keyword match, swappable later)
     - _Requirements: 9.4, 9.6, Q9_
   - [ ] 4.3 Attribution line on the store page (OGL-Canada)
     - _Requirements: 9.3_
 
 - [ ] 5. Login and Registry
-  - [ ] 5.1 Registry Durable Object: usernames (max 10), tabs (2 per username, 20 total), failed logins per IP (10 in 15 min)
+  - [ ] 5.1 Registry Durable Object: usernames (max 10), tabs (2 per username, 20 total), failed logins per IP (10 in 15 min) PARTIAL: usernames and failed logins done; the 2-tabs-per-username and 20-tab limits are not enforced yet.
     - _Requirements: 1.2, 1.6, 1.9_
-  - [ ] 5.2 POST /api/login and /api/logout; signed 30-day cookie (HMAC key from Secrets Store); username rule (7+ letters or digits). First add the Secrets Store binding. The store id must never be written in the repo (user, 2026-11-06): read it from `.env.local` and add the binding in vite.config.ts through the Vite plugin's `config` option (programmatic configuration, ext-docs .../vite-plugin/reference/api.mdx). The API token needs "Account Secrets Store Edit" first (access-control.mdx: Edit is required to bind). Test-only secret in vitest.config.ts
+  - [x] 5.2 POST /api/login and /api/logout; signed 30-day cookie (HMAC key from Secrets Store); username rule (7+ letters or digits). First add the Secrets Store binding. The store id must never be written in the repo (user, 2026-11-06): read it from `.env.local` and add the binding in vite.config.ts through the Vite plugin's `config` option (programmatic configuration, ext-docs .../vite-plugin/reference/api.mdx). The API token needs "Account Secrets Store Edit" first (access-control.mdx: Edit is required to bind). Test-only secret in vitest.config.ts
     - _Requirements: 1.1, 1.3, 1.7, Q15_
   - [ ] 5.3 Property test: Property 9 (sessions isolated)
     - _Requirements: 1.5_
 
 - [ ] 6. ShopperAgent Durable Object (from spike 02b server.ts, after review)
-  - [ ] 6.1 withVoice agent per username; SQLite tables (cart_line, allergy, profile, pending, usage); 30-day cleanup on wake
+  - [x] 6.1 withVoice agent per username; SQLite tables (cart_line, allergy, profile, pending, usage); 30-day cleanup on wake
     - _Requirements: 1.4, 1.8, Q15_
-  - [ ] 6.2 Request_Collector (collect while F held, flush 1.5 s after release); flux mode kept behind a flag
+  - [x] 6.2 Request_Collector (collect while F held, flush 1.5 s after release); flux mode kept behind a flag
     - _Requirements: 6.4-6.9_
-  - [ ] 6.3 Turn_Handler: code turns (cart read-out), gemma with reasoning off, one glm fallback, apology when both fail, "Let me check."
+  - [x] 6.3 Turn_Handler: code turns (cart read-out), gemma with reasoning off, one glm fallback, apology when both fail, "Let me check."
     - _Requirements: 7.1-7.6, 8.13, Q28_
-  - [ ] 6.4 Tools: search_catalog, read_cart, propose_cart_change, propose_choice; ambiguity guard; empty-reply guard; never more than 3 products spoken, then ask to hear more
+  - [x] 6.4 Tools: search_catalog, read_cart, propose_cart_change, propose_choice; ambiguity guard; empty-reply guard; never more than 3 products spoken, then ask to hear more
     - _Requirements: 8.1-8.3, 9.5, 9.7, 9.8, Q24_
   - [ ] 6.5 Property test: Property 3 (no invented products) over mocked model outputs
     - _Requirements: 9.7_
 
-  - [ ] 6.6 Confirmation: model classifies the answer (yes, no, option N, unclear); code applies via Cart_Reducer; cancel after 2 unclear; yes after a product list becomes options
+  - [x] 6.6 Confirmation: model classifies the answer (yes, no, option N, unclear); code applies via Cart_Reducer; cancel after 2 unclear; yes after a product list becomes options
     - _Requirements: 8.4-8.9, D49_
-  - [ ] 6.7 Allergy profile: ask on first contact, save after yes, warn before any question, allow changes
+  - [x] 6.7 Allergy profile: ask on first contact, save after yes, warn before any question, allow changes
     - _Requirements: 17.1-17.5_
-  - [ ] 6.8 Speech_Rewriter wired into beforeSynthesize; turnmetrics sent to the page
+  - [x] 6.8 Speech_Rewriter wired into beforeSynthesize; turnmetrics sent to the page
     - _Requirements: 7.7, 7.11_
-  - [ ] 6.9 Server caps: 150 s per call (forceEndCall), 1 hour per connection; turn counter per hour; all timers cleared on end
+  - [x] 6.9 Server caps: 150 s per call (forceEndCall), 1 hour per connection; turn counter per hour; all timers cleared on end
     - _Requirements: 13.6, 13.7, 15.2-15.5, 1.6_
   - [ ] 6.10 Extend the spike 02 model eval with allergy and confirmation cases; target 30/30 before deploy
     - _Requirements: D12, D16_
@@ -84,33 +84,33 @@
 - [ ] 7. Checkpoint: ShopperAgent tests and eval pass; ask the user if questions arise
 
 - [ ] 8. Browser: login, setup and store page
-  - [ ] 8.1 Login page (site password, username rule, plain errors)
+  - [x] 8.1 Login page (site password, username rule, plain errors)
     - _Requirements: 1.1, 1.2, 1.9, 12.1_
-  - [ ] 8.2 SetupPage from spike 02b: three checks, five failure causes with macOS and Windows fix steps, drawings, Enter to retry, 10 s speaker timeout
+  - [x] 8.2 SetupPage from spike 02b: three checks, five failure causes with macOS and Windows fix steps, drawings, Enter to retry, 10 s speaker timeout CHANGED 2026-11-06 (user): two steps only, shopper-controlled Start/Stop recording with playback; no speaker step; pass kept in memory only.
     - _Requirements: 2.1-2.7, 3.1-3.7, Q17, Q18_
-  - [ ] 8.3 Store page gate: back to setup when no pass, permission lost or mic fails
+  - [x] 8.3 Store page gate: back to setup when no pass, permission lost or mic fails
     - _Requirements: 4.1-4.3_
-  - [ ] 8.4 PushToTalkController + PushToTalkInput (silence frames); spoken cues "store assistant enabled" and "chat room enabled"
+  - [x] 8.4 PushToTalkController + PushToTalkInput (silence frames); spoken cues "store assistant enabled" and "chat room enabled"
     - _Requirements: 5.1-5.13, 6.1-6.3, 6.7, 6.8_
-  - [ ] 8.5 Browser caps: hold 30 s, 15 s after release, 20 s after reply, 120 s per call, close on hidden or sleep
+  - [x] 8.5 Browser caps: hold 30 s, 15 s after release, 20 s after reply, 120 s per call, close on hidden or sleep
     - _Requirements: 13.1-13.5, 15.5, D47_
 
-  - [ ] 8.6 Product display, cart list (arrow keys), PipelineDisplay (stage not announced), error table wording, one status line after each turn
+  - [x] 8.6 Product display, cart list (arrow keys), PipelineDisplay (stage not announced), error table wording, one status line after each turn
     - _Requirements: 8.14, 9.4, 11.1-11.6, 12.2-12.7, Q25_
   - [ ] 8.7 Spike (K4): chrome-devtools-mcp with `--no-usage-statistics` drives Chrome on the store page: hold F 2 s, fake mic, read the accessibility tree and console. Record PASS/FAIL in .kiro/evidence; if PASS, enable it for the a11y-reviewer agent
     - _Requirements: 12.1, 5.1_
 
 - [ ] 9. Chat room (from spike 03, after review)
-  - [ ] 9.1 Create the voice preset vm_voice_chat and the one default meeting; store the meeting id in config
+  - [x] 9.1 Create the voice preset vm_voice_chat and the one default meeting; store the meeting id in config
     - _Requirements: 10.2, 10.11_
-  - [ ] 9.2 POST /api/room/token: mint join token; refuse when 10 are in the room; count joins per hour
+  - [x] 9.2 POST /api/room/token: mint join token; refuse when 10 are in the room; count joins per hour
     - _Requirements: 10.3, 10.12, 1.6_
-  - [ ] 9.3 Confirm in RealtimeKit docs: remove-participant API and token expiry; then add the 20-minute server cap (one one-shot timer)
+  - [x] 9.3 Confirm in RealtimeKit docs: remove-participant API and token expiry; then add the 20-minute server cap (one one-shot timer)
     - _Requirements: 14.5, Q5_
-  - [ ] 9.4 RoomController: Core SDK + rtk-participants-audio only; hear only while J held; queued mic calls; browser caps (10 min idle, 20 min max, leave on close)
+  - [x] 9.4 RoomController: Core SDK + rtk-participants-audio only; hear only while J held; queued mic calls; browser caps (10 min idle, 20 min max, leave on close)
     - _Requirements: 10.1, 10.4-10.8, 14.1-14.4, 14.6_
 
-  - [ ] 9.5 Room transcript: enable transcription, show the chat log (joins and leaves as text only), delete after 1 day; measure cost with mics off
+  - [ ] 9.5 Room transcript: enable transcription, show the chat log (joins and leaves as text only), delete after 1 day; measure cost with mics off PARTIAL: live transcript lines and joins/leaves shown in the chat log (kept only in the page, never stored by us); cost with mics off not measured yet.
     - _Requirements: 10.9, 10.10, 15.7, Q6_
 
 - [ ] 10. Guided tour (very simple, live)
@@ -118,7 +118,7 @@
     - _Requirements: 16.1-16.8, Q32-Q34_
 
 - [ ] 11. Deploy and verify costs
-  - [ ] 11.1 Deploy; put secrets in Secrets Store; run the synthetic-speech end-to-end test
+  - [x] 11.1 Deploy; put secrets in Secrets Store; run the synthetic-speech end-to-end test
     - _Requirements: 1.7, 6.5_
   - [ ] 11.2 Leave one store tab idle for 1 hour; read Durable Object duration from analytics; record in .kiro/evidence
     - _Requirements: 15.5, D37, Q7_

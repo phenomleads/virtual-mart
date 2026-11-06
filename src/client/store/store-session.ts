@@ -12,6 +12,7 @@ import { PushToTalkInput } from "../audio/push-to-talk-input";
 import { PushToTalkController } from "../push-to-talk/push-to-talk";
 import type { PttKey } from "../push-to-talk/ptt-machine";
 import { say } from "../speech";
+import { RoomController } from "../room/room-controller";
 import { Announcer } from "../status/announcer";
 
 // Browser caps (Requirement 13, D33, D47). The server has its own 150 s call cap.
@@ -21,9 +22,9 @@ export const MAX_CALL_MS = 120_000; // one call, whatever happens
 export const CONNECTION_MAX_MS = 60 * 60 * 1000; // reload needed after an hour (server enforces it too)
 
 /** Spoken and shown when the store opens (user, 2026-11-06). */
-export const OPENING_MESSAGE = "To speak to the store assistant, press and hold F. Remember to release the F key when you're done speaking.";
+export const OPENING_MESSAGE = "To speak to the store assistant, press and hold F. Remember to release the F key when you're done speaking. To talk with other shoppers in the chat room, press and hold J.";
 
-export type Stage = "connecting" | "offline" | "press-start" | "ready" | "opening" | "recording" | "transcribing" | "deciding" | "speaking";
+export type Stage = "connecting" | "offline" | "press-start" | "ready" | "opening" | "recording" | "transcribing" | "deciding" | "speaking" | "room-joining" | "room-talking";
 
 export const STAGE_TEXT: Record<Stage, string> = {
   connecting: "Connecting to the store...",
@@ -35,6 +36,8 @@ export const STAGE_TEXT: Record<Stage, string> = {
   transcribing: "Turning your words into text...",
   deciding: "The store assistant is thinking...",
   speaking: "The store assistant is speaking.",
+  "room-joining": "Joining the chat room...",
+  "room-talking": "Chat room: you are talking and listening. Release J to stop.",
 };
 
 export type ConversationLine = { role: "shopper" | "assistant"; text: string };
@@ -57,6 +60,8 @@ const MAX_CONVERSATION_LINES = 40;
 
 export class StoreSession {
   readonly announcer = new Announcer();
+  readonly room = new RoomController({ onLeftByCap: (m) => this.#problem(m), onProblem: (m) => this.#problem(m) });
+  #roomHolding = false;
   #snap: StoreSnapshot = INITIAL;
   readonly #listeners = new Set<() => void>();
   readonly #timers = new TimerRegistry();
@@ -107,6 +112,8 @@ export class StoreSession {
     if (!this.#open) return;
     this.#open = false;
     this.#endCall();
+    this.#roomHolding = false;
+    void this.room.leave(); // Requirement 14.4: leave the chat room when the page closes
     this.#keys?.dispose();
     this.#keys = null;
     this.#timers.clearAll();
@@ -132,10 +139,7 @@ export class StoreSession {
 
   // ---- F hold -------------------------------------------------------------------------------------
   async #onHold(key: PttKey): Promise<void> {
-    if (key === "J") {
-      void say("The chat room is coming soon.");
-      return;
-    }
+    if (key === "J") return this.#onRoomHold();
     if (!this.#snap.started) {
       void say("Choose Start shopping first.");
       return;
@@ -167,7 +171,44 @@ export class StoreSession {
     this.#setStage("recording");
   }
 
+  // ---- J hold: chat room (Requirement 10.4-10.6, D39) ------------------------------------------------
+  async #onRoomHold(): Promise<void> {
+    if (!this.#snap.started) {
+      void say("Choose Start shopping first.");
+      return;
+    }
+    this.#roomHolding = true;
+    this.announcer.beginQuiet();
+    // No chat room while the store assistant speaks (10.6): holding J stops the reply.
+    if (this.#client.status === "speaking") this.#endCall();
+    this.#update({ error: null });
+    if (!this.room.isIn) {
+      this.#setStage("room-joining");
+      const joined = await this.room.join();
+      if (!joined || !this.#roomHolding) return this.#afterRoomHold();
+    }
+    // The microphone and the room's sound turn on only after the cue has finished (10.4).
+    await say("chat room enabled");
+    if (!this.#roomHolding) return this.#afterRoomHold();
+    this.room.hold();
+    this.#setStage("room-talking");
+  }
+
+  #onRoomRelease(reason: string): void {
+    if (!this.#roomHolding) return;
+    this.#roomHolding = false;
+    this.room.release();
+    if (reason === "cap") void say("That's the limit for one turn in the chat room.");
+    this.#afterRoomHold();
+  }
+
+  #afterRoomHold(): void {
+    this.announcer.endQuiet(null);
+    if (this.#snap.stage === "room-joining" || this.#snap.stage === "room-talking") this.#setStage("ready");
+  }
+
   #onRelease(key: PttKey, reason: string): void {
+    if (key === "J") return this.#onRoomRelease(reason);
     if (key !== "F" || !this.#holding) return;
     this.#holding = false;
     this.#input.talking = false; // silence keeps flowing, so speech-to-text stays connected
@@ -230,6 +271,8 @@ export class StoreSession {
   #onVisibility = (): void => {
     if (document.hidden) {
       this.#endCall();
+      this.#roomHolding = false;
+      void this.room.leave(); // no one listens in a hidden tab; rejoin with J (cost, D37)
       this.#client.disconnect();
       this.#update({ connected: false });
       this.#setStage("offline");

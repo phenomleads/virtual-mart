@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
       // Must run before the React plugin (TanStack Router docs): generates src/client/routeTree.gen.ts.
       tanstackRouter({ target: "react", autoCodeSplitting: true, routesDirectory: "src/client/routes", generatedRouteTree: "src/client/routeTree.gen.ts" }),
       react(),
-      cloudflare({ config: { secrets_store_secrets: [secret("SITE_PASSWORD"), secret("SESSION_KEY")] } }),
+      cloudflare({ config: { secrets_store_secrets: [secret("SITE_PASSWORD"), secret("SESSION_KEY"), secret("RTK_API_TOKEN")] } }),
     ],
     worker: { format: "es" },
     // Pre-bundle the Worker's dependencies at startup. Without this, Vite discovers them one at a time on the

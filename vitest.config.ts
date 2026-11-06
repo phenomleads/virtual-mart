@@ -32,6 +32,7 @@ export default defineConfig({
               secretsStoreSecrets: {
                 SITE_PASSWORD: { store_id: "test-store", secret_name: "VM_SITE_PASSWORD" },
                 SESSION_KEY: { store_id: "test-store", secret_name: "VM_SESSION_KEY" },
+                RTK_API_TOKEN: { store_id: "test-store", secret_name: "VM_RTK_API_TOKEN" },
               },
             },
           })),

@@ -1,0 +1,62 @@
+// RealtimeKit REST calls for the chat room (Requirement 10, 14). Endpoints from the Cloudflare API reference:
+//   GET  {app}/meetings/{meeting}/active-session            live_participants (404 = no session = 0)
+//   POST {app}/meetings/{meeting}/participants              add participant -> { id, token }
+//   POST {app}/meetings/{meeting}/participants/{id}/token   refresh token (same participant record)
+//   POST {app}/meetings/{meeting}/active-session/kick       { custom_participant_ids }
+// Tokens are JWTs valid 100 days (concepts/participant.mdx), so the 20-minute limit is enforced by kicking.
+import { z } from "zod";
+
+export type RoomConfig = { accountId: string; appId: string; meetingId: string; preset: string; apiToken: string };
+
+const Envelope = z.object({ success: z.boolean().optional(), data: z.unknown().optional() });
+const Participant = z.object({ id: z.string(), token: z.string() });
+const Refreshed = z.object({ token: z.string() });
+const Session = z.object({ live_participants: z.number(), status: z.string() });
+
+export class RealtimeError extends Error {}
+
+export async function roomConfig(env: Env): Promise<RoomConfig> {
+  return { accountId: env.CF_ACCOUNT_ID, appId: env.RTK_APP_ID, meetingId: env.RTK_MEETING_ID, preset: env.RTK_PRESET, apiToken: await env.RTK_API_TOKEN.get() };
+}
+
+async function call(cfg: RoomConfig, method: "GET" | "POST", path: string, body?: unknown): Promise<{ status: number; data: unknown }> {
+  const url = `https://api.cloudflare.com/client/v4/accounts/${cfg.accountId}/realtime/kit/${cfg.appId}/meetings/${cfg.meetingId}${path}`;
+  const res = await fetch(url, {
+    method,
+    headers: { authorization: `Bearer ${cfg.apiToken}`, "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(8_000),
+  });
+  const json = Envelope.safeParse(await res.json().catch(() => ({})));
+  return { status: res.status, data: json.success ? json.data.data : undefined };
+}
+
+/** People in the room right now. */
+export async function liveParticipants(cfg: RoomConfig): Promise<number> {
+  const r = await call(cfg, "GET", "/active-session");
+  if (r.status === 404) return 0;
+  const s = Session.safeParse(r.data);
+  if (r.status !== 200 || !s.success) throw new RealtimeError(`active-session: HTTP ${r.status}`);
+  return s.data.status === "LIVE" ? s.data.live_participants : 0;
+}
+
+/** Join token for this shopper. Reuses their participant record when it still exists. */
+export async function joinToken(cfg: RoomConfig, username: string, participantId: string | null): Promise<{ participantId: string; token: string }> {
+  if (participantId) {
+    const r = await call(cfg, "POST", `/participants/${participantId}/token`);
+    const t = Refreshed.safeParse(r.data);
+    if (r.status === 200 && t.success) return { participantId, token: t.data.token };
+    if (r.status !== 404) throw new RealtimeError(`refresh token: HTTP ${r.status}`);
+  }
+  const r = await call(cfg, "POST", "/participants", { name: username, preset_name: cfg.preset, custom_participant_id: username });
+  const p = Participant.safeParse(r.data);
+  if (!p.success) throw new RealtimeError(`add participant: HTTP ${r.status}`);
+  return { participantId: p.data.id, token: p.data.token };
+}
+
+/** Removes the shopper from the live session (20-minute server cap, Requirement 14.5). */
+export async function kick(cfg: RoomConfig, username: string): Promise<void> {
+  const r = await call(cfg, "POST", "/active-session/kick", { custom_participant_ids: [username] });
+  // 404: no live session or the shopper already left; nothing to remove.
+  if (r.status !== 200 && r.status !== 404) throw new RealtimeError(`kick: HTTP ${r.status}`);
+}

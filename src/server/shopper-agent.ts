@@ -15,6 +15,7 @@ import { classifyAnswer } from "./assistant/classify";
 import { CLASSIFY_TIMEOUT_MS, ModelsUnavailableError, TURN_TIMEOUT_MS, withFallback } from "./assistant/models";
 import { modelTurn, type History } from "./assistant/turn";
 import { loadCatalog } from "./catalog-repo";
+import { joinToken, kick, roomConfig } from "./realtime";
 
 export const SERVER_CALL_CAP_MS = 150_000; // a little above the browser's 120 s cap (D33)
 export const CONNECTION_CAP_MS = 60 * 60 * 1000; // 1 hour per connection (Requirement 15)
@@ -26,11 +27,14 @@ const HOUR_MS = 60 * 60 * 1000;
 const APOLOGY = "Sorry, I'm having trouble right now. Your cart is unchanged. Please hold F and try again in a moment.";
 const TOO_MANY = "That's a lot of questions for one hour. Please take a short break and try again.";
 
-export type ShopperRecord = ShopperState & { lastSeenAt: number; usage: { hourStart: number; turns: number }; recentProductIds: string[] };
+export type RoomRecord = { participantId: string | null; hourStart: number; joins: number; capScheduleId: string | null };
+export type ShopperRecord = ShopperState & { lastSeenAt: number; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord };
+export const MAX_ROOM_JOINS_PER_HOUR = 60; // Requirement 1.6
+export const ROOM_SERVER_CAP_S = 20 * 60; // Requirement 14.5: server ends a room visit after 20 minutes
 type ConnState = { connectedAt: number; mode: "hold" | "flux" };
 type Hold = { holding: boolean; parts: string[] };
 
-const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, lastSeenAt: 0, usage: { hourStart: 0, turns: 0 }, recentProductIds: [] };
+const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, lastSeenAt: 0, usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: { participantId: null, hourStart: 0, joins: 0, capScheduleId: null } };
 const HISTORY_MESSAGES = 6; // enough for "add one" after a question; less means fewer stale answers copied
 // Code-written failure lines are kept out of the model's history: models copied them into later answers
 // (2026-11-06: after one apology, every reply started "I am sorry, I am having trouble").
@@ -207,6 +211,34 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     this.setState({ ...this.state, cart: next.cart, allergies: next.allergies, pending: next.pending, recentProductIds });
     this.#broadcast(this.#stateMessage());
     this.#broadcast({ type: "vm_turn", heard, reply, model, shown });
+  }
+
+  // ---- Chat room (Requirement 10, 14; called by the Worker over RPC) ---------------------------------
+
+  /** Join token for the default chat room. Admission (room size) is checked by the Registry first. */
+  async joinRoom(): Promise<{ ok: true; token: string } | { ok: false; reason: "rate_limited" }> {
+    const now = Date.now();
+    const room = now - this.state.room.hourStart >= HOUR_MS ? { ...this.state.room, hourStart: now, joins: 0 } : this.state.room;
+    if (room.joins >= MAX_ROOM_JOINS_PER_HOUR) return { ok: false, reason: "rate_limited" };
+    const { participantId, token } = await joinToken(await roomConfig(this.env), this.name, room.participantId);
+    if (room.capScheduleId) await this.cancelSchedule(room.capScheduleId);
+    // cost-cap: ROOM_SERVER_CAP_S (20 min), one-shot; endRoomVisit never schedules again
+    const cap = await this.schedule(ROOM_SERVER_CAP_S, "endRoomVisit");
+    this.setState({ ...this.state, room: { ...room, joins: room.joins + 1, participantId, capScheduleId: cap.id } });
+    return { ok: true, token };
+  }
+
+  /** The shopper left by themselves: the server cap is no longer needed. */
+  async leaveRoom(): Promise<void> {
+    const id = this.state.room.capScheduleId;
+    if (id) await this.cancelSchedule(id);
+    this.setState({ ...this.state, room: { ...this.state.room, capScheduleId: null } });
+  }
+
+  /** Scheduled 20 minutes after a join: removes the shopper from the room whatever the browser does. */
+  async endRoomVisit(): Promise<void> {
+    this.setState({ ...this.state, room: { ...this.state.room, capScheduleId: null } });
+    await kick(await roomConfig(this.env), this.name);
   }
 
   #countTurn(): boolean {

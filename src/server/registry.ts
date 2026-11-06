@@ -6,6 +6,8 @@ import { DurableObject } from "cloudflare:workers";
 export const MAX_USERNAMES = 10;
 export const MAX_FAILED_LOGINS = 10;
 export const LOCK_WINDOW_MS = 15 * 60 * 1000;
+export const MAX_ROOM_PEOPLE = 10;
+export const ROOM_RESERVATION_MS = 30_000;
 
 export type SignInResult = { ok: true; isNew: boolean } | { ok: false; reason: "locked" | "wrong_password" | "store_full" };
 
@@ -15,6 +17,25 @@ export class Registry extends DurableObject<Env> {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL)`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS failed_logins (ip TEXT NOT NULL, at INTEGER NOT NULL)`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS ip_locks (ip TEXT PRIMARY KEY, until INTEGER NOT NULL)`);
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS room_reservations (username TEXT PRIMARY KEY, until INTEGER NOT NULL)`);
+  }
+
+  /**
+   * Chat room admission (Requirement 10.12, 10.13). `live` is the room's live participant count. Calls run
+   * one at a time, and a granted join holds a reservation for ROOM_RESERVATION_MS (the time a browser
+   * needs to join), so two people asking at once when 9 are inside cannot both get in.
+   */
+  reserveRoomSlot(username: string, live: number, now: number): { ok: true } | { ok: false; reason: "room_full" } {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`DELETE FROM room_reservations WHERE until <= ?`, now);
+    const others = sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM room_reservations WHERE username <> ?`, username).one().n;
+    if (live + others >= MAX_ROOM_PEOPLE) return { ok: false, reason: "room_full" };
+    sql.exec(`INSERT OR REPLACE INTO room_reservations (username, until) VALUES (?, ?)`, username, now + ROOM_RESERVATION_MS);
+    return { ok: true };
+  }
+
+  releaseRoomSlot(username: string): void {
+    this.ctx.storage.sql.exec(`DELETE FROM room_reservations WHERE username = ?`, username);
   }
 
   signIn(username: string, ip: string, passwordOk: boolean, now: number): SignInResult {
