@@ -62,6 +62,9 @@ Running log of how Kiro features were used, for the "How Kiro was used" write-up
 
 | 2026-11-06 | User test: step 2 buttons | After recording, step 2 shows Play my recording, I heard it (enabled after one full playback) and Record again; no automatic playback, no "press Enter" prompts anywhere in setup. Requirement 3.2 updated; deployed as version 5110ef97 | src/client/routes/setup.tsx, src/client/setup/setup-flow.ts |
 
+| 2026-11-06 | Store opening message | When the store opens after setup it speaks and shows: "To speak to the store assistant, press and hold F. Remember to release the F key when you're done speaking." Starts by itself when the shopper already clicked on the page (navigator.userActivation); after a fresh reload Chrome blocks speech until one gesture, so the Start shopping button stays for that case. Deployed as version 7d4a0705 (an earlier deploy, f34c88bd, shipped the build from before the change; caught by checking the live bundle) | src/client/store/store-session.ts |
+| 2026-11-06 | Hooks paused (user request) | All 5 hooks moved from .kiro/hooks/ to .kiro/hooks-disabled/ because the guards' confirmation prompts interrupted work (deploy and commit asked each time). Lesson: "ask" decisions on routine commands cost more than they protect; when re-enabled, keep only hard blocks (deletes, force push, .dev.vars) | .kiro/hooks-disabled/ |
+
 ## Docs sync log
 
 One line when the docs-sync hook fired but nothing needed recording (keeps the hook stateless).

@@ -6,7 +6,7 @@ import { micPermission } from "../setup/mic-check";
 import { setupPass } from "../setup/setup-pass";
 import { StatusAnnouncer } from "../status/StatusAnnouncer";
 import { CartList, Conversation, PipelineDisplay, ProductList } from "../store/components";
-import { StoreSession } from "../store/store-session";
+import { OPENING_MESSAGE, StoreSession } from "../store/store-session";
 import { usePageHeading } from "../use-page-heading";
 
 export const Route = createFileRoute("/")({
@@ -63,13 +63,11 @@ function StoreView({ session, username }: { session: StoreSession; username: str
           </button>
         </p>
       </header>
-      <p className="hint">
-        Hold <kbd>F</kbd> and talk to the store assistant. Release F when you are done.
-      </p>
+      <p className="hint">{OPENING_MESSAGE}</p>
       {!snap.started && (
         <p>
           <button type="button" onClick={() => void session.start()} disabled={!snap.connected}>
-            {snap.connected ? "Start shopping (Enter)" : "Connecting..."}
+            {snap.connected ? "Start shopping" : "Connecting..."}
           </button>
         </p>
       )}

@@ -20,12 +20,15 @@ export const AFTER_REPLY_MS = 20_000; // reply finished and no new F hold
 export const MAX_CALL_MS = 120_000; // one call, whatever happens
 export const CONNECTION_MAX_MS = 60 * 60 * 1000; // reload needed after an hour (server enforces it too)
 
+/** Spoken and shown when the store opens (user, 2026-11-06). */
+export const OPENING_MESSAGE = "To speak to the store assistant, press and hold F. Remember to release the F key when you're done speaking.";
+
 export type Stage = "connecting" | "offline" | "press-start" | "ready" | "opening" | "recording" | "transcribing" | "deciding" | "speaking";
 
 export const STAGE_TEXT: Record<Stage, string> = {
   connecting: "Connecting to the store...",
   offline: "Not connected to the store.",
-  "press-start": "Connected. Press Enter to start shopping.",
+  "press-start": "Connected. Choose Start shopping to hear the store.",
   ready: "Ready. Hold F and talk to the store assistant.",
   opening: "Opening your microphone...",
   recording: "Listening: you are talking. Release F when you are done.",
@@ -114,7 +117,7 @@ export class StoreSession {
     if (this.#snap.started || !this.#snap.connected) return;
     this.#update({ started: true });
     this.#setStage("ready");
-    await say("Welcome to Virtual Mart. Hold F and tell the store assistant what you need.");
+    await say(`Welcome to Virtual Mart. ${OPENING_MESSAGE}`);
   }
 
   // ---- F hold -------------------------------------------------------------------------------------
@@ -124,7 +127,7 @@ export class StoreSession {
       return;
     }
     if (!this.#snap.started) {
-      void say("Press Enter first to start shopping.");
+      void say("Choose Start shopping first.");
       return;
     }
     if (!this.#client.connected) {
@@ -238,6 +241,10 @@ export class StoreSession {
       }
       c.sendJSON({ type: "ptt_mode", mode: this.#mode });
       this.#setStage(this.#snap.started ? "ready" : "press-start");
+      // Coming from setup, the shopper has already pressed a button on this page, so Chrome lets us speak:
+      // open the store and say the opening message right away. Only on a fresh reload (no key press or
+      // click yet) does the Start button stay, because Chrome blocks speech until one gesture.
+      if (!this.#snap.started && navigator.userActivation.hasBeenActive) void this.start();
     });
     c.addEventListener("statuschange", (status) => {
       if (status === "speaking") {
