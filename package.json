@@ -17,7 +17,7 @@
     "check:cost": "node .kiro/powers/cost-guard/skills/cost-check/scripts/check.mjs src > /dev/null",
     "check:a11y": "node .kiro/powers/vm-voice-a11y/skills/voice-a11y-review/scripts/check.mjs src > /dev/null",
     "verify": "pnpm run typecheck && pnpm run lint && pnpm run check:cost && pnpm run check:a11y && pnpm run test",
-    "deploy": "pnpm run verify && vite build && wrangler deploy"
+    "deploy": "pnpm run verify && vite build && wrangler deploy && node scripts/check-live.mjs"
   },
   "dependencies": {
     "@tanstack/react-router": "1.170.46",
