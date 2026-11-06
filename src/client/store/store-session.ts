@@ -121,7 +121,13 @@ export class StoreSession {
     if (this.#snap.started || !this.#snap.connected) return;
     this.#update({ started: true });
     this.#setStage("ready");
-    await say(`Welcome to Virtual Mart. ${OPENING_MESSAGE}`);
+    const outcome = await say(`Welcome to Virtual Mart. ${OPENING_MESSAGE}`);
+    if (outcome === "blocked") {
+      // Chrome refused speech (no click or key press on this page yet): show Start shopping again, and the
+      // next key press or click retries the opening message.
+      this.#update({ started: false });
+      this.#setStage("press-start");
+    }
   }
 
   // ---- F hold -------------------------------------------------------------------------------------
