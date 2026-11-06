@@ -1,0 +1,78 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { ALLERGENS, type Allergen } from "./catalog";
+import { questionFor, resolveAnswer, type Answer, type Pending, type ShopperState } from "./conversation";
+import { TEST_CATALOG, TEST_PRODUCTS } from "./test-catalog";
+
+const ids = TEST_PRODUCTS.map((p) => p.id);
+const allergensArb = fc.uniqueArray(fc.constantFrom(...ALLERGENS)) as fc.Arbitrary<Allergen[]>;
+const cartArb = fc.uniqueArray(fc.record({ productId: fc.constantFrom(...ids), quantity: fc.integer({ min: 1, max: 20 }) }), { selector: (l) => l.productId });
+const pendingArb: fc.Arbitrary<Pending | null> = fc.oneof(
+  fc.constant(null),
+  fc.record({ kind: fc.constant("cart_change" as const), change: fc.record({ action: fc.constantFrom("add" as const, "remove" as const, "set_quantity" as const), productId: fc.constantFrom(...ids), quantity: fc.integer({ min: 1, max: 20 }) }), unclear: fc.integer({ min: 0, max: 1 }) }),
+  fc.record({ kind: fc.constant("choice" as const), productIds: fc.uniqueArray(fc.constantFrom(...ids), { minLength: 2, maxLength: 3 }), quantity: fc.integer({ min: 1, max: 5 }), unclear: fc.integer({ min: 0, max: 1 }) }),
+  fc.record({ kind: fc.constant("allergy_question" as const), unclear: fc.integer({ min: 0, max: 1 }) }),
+  fc.record({ kind: fc.constant("allergy_confirm" as const), allergens: allergensArb, unclear: fc.integer({ min: 0, max: 1 }) }),
+);
+const stateArb: fc.Arbitrary<ShopperState> = fc.record({ cart: cartArb, allergies: fc.option(allergensArb, { nil: null }), pending: pendingArb });
+const answerArb: fc.Arbitrary<Answer> = fc.oneof(
+  fc.constant({ kind: "yes" as const }),
+  fc.constant({ kind: "no" as const }),
+  fc.constant({ kind: "unclear" as const }),
+  fc.integer({ min: -1, max: 5 }).map((option) => ({ kind: "option" as const, option })),
+  allergensArb.map((allergens) => ({ kind: "allergies" as const, allergens })),
+);
+
+describe("conversation examples", () => {
+  it("yes applies a pending add", () => {
+    const state: ShopperState = { cart: [], allergies: [], pending: { kind: "cart_change", change: { action: "add", productId: "tomato-roma", quantity: 2 }, unclear: 0 } };
+    const t = resolveAnswer(state, { kind: "yes" }, TEST_CATALOG);
+    expect(t.state.cart).toEqual([{ productId: "tomato-roma", quantity: 2 }]);
+    expect(t.state.pending).toBeNull();
+  });
+  it("a yes to a list of options is unclear, and the second unclear cancels", () => {
+    const state: ShopperState = { cart: [], allergies: [], pending: { kind: "choice", productIds: ["tomato-roma", "tomato-cherry"], quantity: 1, unclear: 0 } };
+    const once = resolveAnswer(state, { kind: "yes" }, TEST_CATALOG);
+    expect(once.state.pending).toMatchObject({ kind: "choice", unclear: 1 });
+    const twice = resolveAnswer(once.state, { kind: "yes" }, TEST_CATALOG);
+    expect(twice.state.pending).toBeNull();
+    expect(twice.state.cart).toEqual([]);
+  });
+  it("allergies are saved only after the shopper confirms (17.2, 17.6)", () => {
+    const asked: ShopperState = { cart: [], allergies: null, pending: { kind: "allergy_question", unclear: 0 } };
+    const named = resolveAnswer(asked, { kind: "allergies", allergens: ["peanut"] }, TEST_CATALOG);
+    expect(named.state.allergies).toBeNull();
+    const saved = resolveAnswer(named.state, { kind: "yes" }, TEST_CATALOG);
+    expect(saved.state.allergies).toEqual(["peanut"]);
+  });
+});
+
+describe("Property 1: the cart changes only after a yes to a cart change (Requirement 8.11)", () => {
+  it("holds for any state and any answer", () => {
+    fc.assert(
+      fc.property(stateArb, answerArb, (state, answer) => {
+        const next = resolveAnswer(state, answer, TEST_CATALOG).state;
+        const changed = JSON.stringify(next.cart) !== JSON.stringify(state.cart);
+        return !changed || (state.pending?.kind === "cart_change" && answer.kind === "yes");
+      }),
+      { numRuns: 3000 },
+    );
+  });
+});
+
+describe("Property 4: allergy warning always comes before the question (Requirement 17.4)", () => {
+  it("every proposal of a product containing a saved allergy names the allergen before the question", () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...ids), allergensArb, fc.integer({ min: 1, max: 20 }), (productId, saved, quantity) => {
+        const product = TEST_CATALOG.get(productId);
+        if (!product) return false;
+        const text = questionFor({ kind: "cart_change", change: { action: "add", productId, quantity }, unclear: 0 }, TEST_CATALOG, saved);
+        const hits = product.allergens.filter((a) => saved.includes(a));
+        if (hits.length === 0) return !text.includes("Warning:");
+        const warning = text.slice(0, text.indexOf("Say yes or no"));
+        return warning.includes("Warning:") && hits.every((a) => warning.slice(warning.indexOf("Warning:")).includes(a));
+      }),
+      { numRuns: 1000 },
+    );
+  });
+});

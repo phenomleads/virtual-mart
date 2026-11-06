@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "virtual-mart",
+  "main": "src/server/index.ts",
+  // Newest date supported by the runtime bundled with @cloudflare/vite-plugin 1.67.0 (workerd 1.20261101).
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // AI always runs remotely, also in local dev and tests; stated explicitly so it is never a surprise.
+  "ai": { "binding": "AI", "remote": true },
+  // Allow-list of secrets the Worker may read. Empty for now: .env.local holds tooling credentials
+  // (API token for wrangler and scripts) that must never reach Worker code. Without this list, local dev
+  // loads every .env.local key into the Worker env (secrets-in-dev partial, wrangler configuration "Secrets").
+  "secrets": { "required": [] },
+  // Shared read-only data: catalog and allergens (design "D1"). database_id is required (wrangler
+  // configuration docs); it is an identifier, not a secret.
+  "d1_databases": [{ "binding": "DB", "database_name": "virtual-mart", "database_id": "eba564df-c15e-4733-b409-0cf34efd9121", "migrations_dir": "migrations" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "ShopperAgent", "class_name": "ShopperAgent" },
+      { "name": "Registry", "class_name": "Registry" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShopperAgent", "Registry"] }],
+  // The browser app is served as static assets; only API and agent paths reach the Worker.
+  "assets": { "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/agents/*"] },
+  "observability": { "enabled": true }
+  // Secrets Store binding (session HMAC key, site password) is added in task 5.2 once the store id is known.
+}

@@ -1,0 +1,27 @@
+/* The only file with colour values (vm-voice-a11y rule VA-6). Every pair the UI uses is declared below
+   and checked by the voice-a11y script: text 4.5:1, large text and controls ("ui") 3:1 (WCAG 2.1 AA).
+   Blue and dark orange are told apart by people with red-green colour blindness; every state also has
+   a text label and a shape (border style, arrow, mark). */
+:root {
+  --text: #1a1a1a;
+  --text-muted: #4a4a4a;
+  --surface: #ffffff;
+  --surface-alt: #f2f2f2;
+  --focus: #0050b3;
+  --border: #6b6b6b;
+  --accent: #0050b3;
+  --on-accent: #ffffff;
+  --problem: #a33a00;
+
+  /* contrast: --text on --surface */
+  /* contrast: --text on --surface-alt */
+  /* contrast: --text-muted on --surface */
+  /* contrast: --text-muted on --surface-alt */
+  /* contrast: --focus on --surface ui */
+  /* contrast: --focus on --surface-alt ui */
+  /* contrast: --border on --surface ui */
+  /* contrast: --accent on --surface */
+  /* contrast: --on-accent on --accent */
+  /* contrast: --problem on --surface */
+  /* contrast: --problem on --surface-alt */
+}

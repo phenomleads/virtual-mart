@@ -25,8 +25,9 @@ echo "$cmd" | grep -Eq "git[[:space:]]+clean[[:space:]].*-[a-zA-Z]*f" && block "
 echo "$cmd" | grep -Eq "git[[:space:]]+branch[[:space:]].*-D" && block "deleting branches needs the user's approval."
 echo "$cmd" | grep -Eq -- "--no-verify" && block "skipping git hooks is not allowed."
 # Staging: specific paths only, never spikes.
-echo "$cmd" | grep -Eq "git[[:space:]]+add[[:space:]]+(.*[[:space:]])?(-A|--all|\.)([[:space:]]|$)" && block "stage specific paths only (no git add -A or git add .)."
-echo "$cmd" | grep -Eq "git[[:space:]]+add[[:space:]].*\.spikes" && block ".spikes/ is local only and never committed."
+# Only the arguments of `git add` itself count, up to the next ; & or | (a later `grep -c .` is not staging).
+echo "$cmd" | grep -Eq "git[[:space:]]+add([[:space:]]+[^;&|]*)?[[:space:]](-A|--all|\.)([[:space:]]|$|[;&|])" && block "stage specific paths only (no git add -A or git add .)."
+echo "$cmd" | grep -Eq "git[[:space:]]+add[[:space:]][^;&|]*\.spikes" && block ".spikes/ is local only and never committed."
 # Scratch files outside the project.
 echo "$cmd" | grep -Eq "(>|tee[[:space:]]+(-a[[:space:]]+)?)[[:space:]]*/tmp/|${s}mktemp([[:space:]]|$)" && block "keep scratch files inside the project (for example .spike-out/), not /tmp."
 

@@ -1,0 +1,128 @@
+// What the store assistant is waiting for, and the pure transition that runs when the shopper answers.
+// The model only classifies the answer (D49); everything here is code. Property 1: the cart changes only
+// when a cart change is pending and the answer is "yes".
+import { applyCartChange, cartItemCount, cartTotalCents, type Cart, type CartChange } from "./cart";
+import { describeProduct, type Allergen, type Catalog } from "./catalog";
+import { formatDollars } from "./money";
+
+export const MAX_UNCLEAR = 2;
+
+export type Pending =
+  | { kind: "cart_change"; change: CartChange; unclear: number }
+  | { kind: "choice"; productIds: string[]; quantity: number; unclear: number }
+  | { kind: "allergy_question"; unclear: number }
+  | { kind: "allergy_confirm"; allergens: Allergen[]; unclear: number };
+
+/** The model's reading of the shopper's answer. "option" is 1-based. */
+export type Answer = { kind: "yes" } | { kind: "no" } | { kind: "option"; option: number } | { kind: "allergies"; allergens: Allergen[] } | { kind: "unclear" };
+
+export type ShopperState = {
+  cart: Cart;
+  /** null = never answered the allergy question (Requirement 17.1). */
+  allergies: Allergen[] | null;
+  pending: Pending | null;
+};
+
+export type Transition = { state: ShopperState; reply: string };
+
+export function allergyList(allergens: readonly Allergen[]): string {
+  return allergens.length === 0 ? "no food allergies" : allergens.join(" and ");
+}
+
+export const ALLERGY_QUESTION =
+  "Before we shop: do you have any food allergies? For example milk, wheat, peanuts, tree nuts, eggs or soy. Say none if you have none.";
+
+export function questionFor(p: Pending, catalog: Catalog, allergies: readonly Allergen[]): string {
+  switch (p.kind) {
+    case "cart_change": {
+      const product = catalog.get(p.change.productId);
+      if (!product) return "Sorry, I lost track of that product.";
+      if (p.change.action === "remove") return `Remove ${product.name} from your cart? Say yes or no.`;
+      const verb = p.change.action === "add" ? "Add" : "Change to";
+      // The description puts the allergy warning before the question (Requirement 17.3).
+      return `${describeProduct(product, allergies)}. ${verb} ${p.change.quantity} of ${product.name}, ${formatDollars(product.priceCents * p.change.quantity)}? Say yes or no.`;
+    }
+    case "choice": {
+      const options = p.productIds.map((id, n) => {
+        const product = catalog.get(id);
+        return `Option ${n + 1}: ${product ? describeProduct(product, allergies) : "a product we no longer carry"}.`;
+      });
+      return `${options.join(" ")} Which option?`;
+    }
+    case "allergy_question":
+      return ALLERGY_QUESTION;
+    case "allergy_confirm":
+      return `You said: ${allergyList(p.allergens)}. Is that right? Say yes or no.`;
+  }
+}
+
+export function cartStatusLine(cart: Cart, catalog: Catalog): string {
+  const n = cartItemCount(cart);
+  return `Your cart has ${n} item${n === 1 ? "" : "s"}, ${formatDollars(cartTotalCents(cart, catalog))} total.`;
+}
+
+/** Applies the shopper's classified answer to whatever is pending. Pure. */
+export function resolveAnswer(state: ShopperState, answer: Answer, catalog: Catalog): Transition {
+  const p = state.pending;
+  if (!p) return { state, reply: "" };
+  const allergies = state.allergies ?? [];
+  const cleared = { ...state, pending: null };
+
+  if (answer.kind === "unclear" || !fits(p, answer)) {
+    const unclear = p.unclear + 1;
+    if (unclear >= MAX_UNCLEAR && p.kind !== "allergy_question") return { state: cleared, reply: "I'll leave that for now. Nothing was changed. Hold F when you want something else." };
+    const again = { ...p, unclear: Math.min(unclear, MAX_UNCLEAR) };
+    return { state: { ...state, pending: again }, reply: `Sorry, I didn't catch that. ${questionFor(again, catalog, allergies)}` };
+  }
+
+  switch (p.kind) {
+    case "cart_change": {
+      if (answer.kind === "no") return { state: cleared, reply: "Okay, I did not change your cart." };
+      const result = applyCartChange(state.cart, p.change, catalog);
+      if (!result.ok) return { state: cleared, reply: `Sorry, I couldn't do that: ${reasonText(result.reason)}. Your cart is unchanged.` };
+      return { state: { ...cleared, cart: result.cart }, reply: `Done. ${cartStatusLine(result.cart, catalog)}` };
+    }
+    case "choice": {
+      if (answer.kind === "no") return { state: cleared, reply: "Okay, I did not add anything." };
+      // A "yes" to a list of options does not say which one, so it is treated as unclear by fits().
+      const productId = answer.kind === "option" ? p.productIds[answer.option - 1] : undefined;
+      if (!productId) throw new Error("choice answer passed fits() but names no option"); // unreachable by fits()
+      const next: Pending = { kind: "cart_change", change: { action: "add", productId, quantity: p.quantity }, unclear: 0 };
+      return { state: { ...state, pending: next }, reply: questionFor(next, catalog, allergies) };
+    }
+    case "allergy_question": {
+      const allergens = answer.kind === "allergies" ? answer.allergens : [];
+      const next: Pending = { kind: "allergy_confirm", allergens, unclear: 0 };
+      return { state: { ...state, pending: next }, reply: questionFor(next, catalog, allergies) };
+    }
+    case "allergy_confirm": {
+      if (answer.kind === "no") {
+        const ask: Pending = { kind: "allergy_question", unclear: 0 };
+        return { state: { ...state, pending: ask }, reply: `Okay, let's try again. ${ALLERGY_QUESTION}` };
+      }
+      return { state: { ...cleared, allergies: p.allergens }, reply: `Saved: ${allergyList(p.allergens)}. I'll warn you about these. What can I find for you?` };
+    }
+  }
+}
+
+/** Which answers make sense for each question. Anything else counts as unclear. */
+function fits(p: Pending, a: Answer): boolean {
+  switch (p.kind) {
+    case "cart_change":
+    case "allergy_confirm":
+      return a.kind === "yes" || a.kind === "no";
+    case "choice":
+      return a.kind === "no" || (a.kind === "option" && a.option >= 1 && a.option <= p.productIds.length);
+    case "allergy_question":
+      return a.kind === "allergies" || a.kind === "no";
+  }
+}
+
+function reasonText(reason: "unknown_product" | "not_in_cart" | "bad_quantity" | "over_limit"): string {
+  return {
+    unknown_product: "we don't carry that product",
+    not_in_cart: "that product is not in your cart",
+    bad_quantity: "the amount must be between 1 and 20",
+    over_limit: "a cart line can have at most 20",
+  }[reason];
+}

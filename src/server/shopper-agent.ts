@@ -1,0 +1,289 @@
+// ShopperAgent: one per username (D45). The store assistant voice pipeline (speech-to-text -> model ->
+// text-to-speech, agents/voice) plus this shopper's cart, allergies and conversation in its own SQLite.
+// Cost rules (D37): the only timers run while a call is open (the call already keeps the object awake)
+// and are all cleared when the call ends. Connection age is checked on use, not with a timer, so idle
+// sockets can hibernate.
+import { Agent, type Connection, type ConnectionContext } from "agents";
+import { withVoice, WorkersAIFluxSTT, WorkersAITTS, type VoiceTurnContext } from "agents/voice";
+import { cartItemCount, cartTotalCents } from "../shared/cart";
+import type { Catalog, Product } from "../shared/catalog";
+import { ALLERGY_QUESTION, cartStatusLine, questionFor, resolveAnswer, type ShopperState } from "../shared/conversation";
+import { ClientMessage, type CartView, type ServerMessage } from "../shared/protocol";
+import { rewriteForSpeech } from "../shared/speech-rewriter";
+import { TimerRegistry } from "../shared/timers";
+import { classifyAnswer } from "./assistant/classify";
+import { CLASSIFY_TIMEOUT_MS, ModelsUnavailableError, TURN_TIMEOUT_MS, withFallback } from "./assistant/models";
+import { modelTurn, type History } from "./assistant/turn";
+import { loadCatalog } from "./catalog-repo";
+
+export const SERVER_CALL_CAP_MS = 150_000; // a little above the browser's 120 s cap (D33)
+export const CONNECTION_CAP_MS = 60 * 60 * 1000; // 1 hour per connection (Requirement 15)
+export const RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // cart, allergies, conversation kept 30 days (Q15)
+export const MAX_TURNS_PER_HOUR = 300; // Requirement 1.6
+const RELEASE_GRACE_MS = 1500; // after F release, wait this long for the last words from speech-to-text
+const AFTER_LAST_PART_MS = 300; // after a final transcript arrives post-release, flush this soon
+const HOUR_MS = 60 * 60 * 1000;
+const APOLOGY = "Sorry, I'm having trouble right now. Your cart is unchanged. Please hold F and try again in a moment.";
+const TOO_MANY = "That's a lot of questions for one hour. Please take a short break and try again.";
+
+export type ShopperRecord = ShopperState & { lastSeenAt: number; usage: { hourStart: number; turns: number }; recentProductIds: string[] };
+type ConnState = { connectedAt: number; mode: "hold" | "flux" };
+type Hold = { holding: boolean; parts: string[] };
+
+const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, lastSeenAt: 0, usage: { hourStart: 0, turns: 0 }, recentProductIds: [] };
+const HISTORY_MESSAGES = 6; // enough for "add one" after a question; less means fewer stale answers copied
+// Code-written failure lines are kept out of the model's history: models copied them into later answers
+// (2026-11-06: after one apology, every reply started "I am sorry, I am having trouble").
+const NOT_HISTORY = [APOLOGY, TOO_MANY, "I haven't changed your cart."];
+const VoiceAgent = withVoice(Agent, { historyLimit: 12 });
+
+export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
+  override initialState: ShopperRecord = EMPTY;
+  override tts = new WorkersAITTS(this.env.AI);
+  #catalog: Catalog | null = null;
+  readonly #timers = new TimerRegistry();
+  readonly #holds = new Map<string, Hold>();
+
+  override async onStart(): Promise<void> {
+    // Requirement 1.8: after 30 days without a visit, cart, allergies and conversation go together.
+    if (this.state.lastSeenAt > 0 && Date.now() - this.state.lastSeenAt > RETENTION_MS) {
+      void this.sql`DELETE FROM cf_voice_messages`; // the voice mixin's conversation table
+      this.setState(EMPTY);
+    } else if (Object.keys(EMPTY).some((k) => !(k in this.state))) {
+      this.setState({ ...EMPTY, ...this.state }); // state saved before a field was added
+    }
+    try {
+      this.#catalog = await loadCatalog(this.env.DB);
+    } catch (err) {
+      console.error(JSON.stringify({ event: "catalog_load_failed", cause: String(err) }));
+    }
+  }
+
+  override createTranscriber() {
+    // Product words help speech-to-text recognise "Roma" or "granola" (Flux keyterms option).
+    const keyterms = this.#catalog ? [...new Set([...this.#catalog.values()].flatMap((p) => [p.brand, ...p.keywords]))] : [];
+    return new WorkersAIFluxSTT(this.env.AI, { keyterms });
+  }
+
+  override onConnect(connection: Connection<ConnState>, _ctx: ConnectionContext): void {
+    connection.setState({ connectedAt: Date.now(), mode: "hold" });
+    this.setState({ ...this.state, lastSeenAt: Date.now() });
+    this.#send(connection, this.#stateMessage());
+  }
+
+  override onClose(connection: Connection): void {
+    this.#endHold(connection.id);
+  }
+
+  override onMessage(connection: Connection<ConnState>, message: string | ArrayBuffer | ArrayBufferView): void {
+    if (typeof message !== "string") return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(message);
+    } catch {
+      return;
+    }
+    const msg = ClientMessage.safeParse(parsed);
+    if (!msg.success) return; // not one of ours (voice protocol messages are handled by the mixin)
+    if (this.#expired(connection)) return;
+    const hold = this.#hold(connection.id);
+    switch (msg.data.type) {
+      case "ptt_mode":
+        connection.setState({ connectedAt: connection.state?.connectedAt ?? Date.now(), mode: msg.data.mode });
+        return;
+      case "ptt_down":
+        this.#timers.clear(`flush:${connection.id}`);
+        hold.holding = true;
+        hold.parts = [];
+        return;
+      case "ptt_up":
+        if (!hold.holding) return;
+        hold.holding = false;
+        this.#scheduleFlush(connection, RELEASE_GRACE_MS);
+        return;
+    }
+  }
+
+  override beforeCallStart(connection: Connection<ConnState>): boolean {
+    if (this.#expired(connection)) return false;
+    if (!this.#catalog) {
+      this.#send(connection, { type: "vm_refused", reason: "catalog_unavailable", message: "The store shelves could not be loaded. Please reload the page in a minute." });
+      return false;
+    }
+    return true;
+  }
+
+  override onCallStart(connection: Connection): void {
+    // cost-cap: SERVER_CALL_CAP_MS (150 s) ends the call; cleared in onCallEnd
+    this.#timers.once(`call:${connection.id}`, SERVER_CALL_CAP_MS, () => {
+      console.info(JSON.stringify({ event: "call_cap", connection: connection.id }));
+      this.forceEndCall(connection);
+    });
+  }
+
+  override onCallEnd(connection: Connection): void {
+    this.#timers.clear(`call:${connection.id}`);
+    this.#endHold(connection.id);
+  }
+
+  // Hold mode: while F is held, keep every sentence instead of answering it (returning null skips a turn).
+  override afterTranscribe(transcript: string, connection: Connection<ConnState>): string | null {
+    if ((connection.state?.mode ?? "hold") !== "hold") return transcript;
+    const hold = this.#hold(connection.id);
+    hold.parts.push(transcript);
+    if (!hold.holding) this.#scheduleFlush(connection, AFTER_LAST_PART_MS);
+    return null;
+  }
+
+  override beforeSynthesize(text: string): string {
+    return rewriteForSpeech(text); // Requirement 7.7; the screen keeps the original text
+  }
+
+  override async onTurn(transcript: string, context: VoiceTurnContext): Promise<AsyncIterable<string>> {
+    const history: History = context.messages
+      .flatMap((m) => (m.role === "user" || m.role === "assistant" ? [{ role: m.role, content: m.content }] : []))
+      .filter((m) => !NOT_HISTORY.some((line) => m.content.includes(line)))
+      .slice(-HISTORY_MESSAGES);
+    return this.#reply(transcript, history, context.connection, context.signal);
+  }
+
+  async *#reply(text: string, history: History, connection: Connection, signal: AbortSignal): AsyncGenerator<string> {
+    const catalog = this.#catalog;
+    if (!catalog) {
+      yield "Sorry, the store shelves are not loaded. Please reload the page.";
+      return;
+    }
+    if (!this.#countTurn()) {
+      this.#send(connection, { type: "vm_refused", reason: "rate_limited", message: TOO_MANY });
+      yield TOO_MANY;
+      return;
+    }
+    yield* this.#decide(text, history, catalog, signal);
+  }
+
+  // Decides the reply. Order: answer to a pending question (model reads it, code applies it) ->
+  // allergy question on first contact (17.1) -> cart read-out in code -> model turn, which speaks
+  // "Let me check." before the model call so the shopper hears something at once (D27, 7.2).
+  async *#decide(text: string, history: History, catalog: Catalog, signal: AbortSignal): AsyncGenerator<string> {
+    const state = this.state;
+    const allergies = state.allergies ?? [];
+    try {
+      if (state.pending) {
+        const pending = state.pending;
+        const question = questionFor(pending, catalog, allergies);
+        const { value: answer, model } = await withFallback(this.env.AI, (m, s) => classifyAnswer(m, s, pending, question, text), { timeoutMs: CLASSIFY_TIMEOUT_MS, parent: signal });
+        const t = resolveAnswer(state, answer, catalog);
+        this.#finish(text, t.state, t.reply, model, []);
+        yield t.reply;
+        return;
+      }
+      if (state.allergies === null) {
+        const reply = `Hello, I'm your store assistant. ${ALLERGY_QUESTION}`;
+        this.#finish(text, { ...state, pending: { kind: "allergy_question", unclear: 0 } }, reply, "none (code)", []);
+        yield reply;
+        return;
+      }
+      if (isCartQuestion(text)) {
+        const reply = cartReadout(state, catalog);
+        this.#finish(text, state, reply, "none (code)", []);
+        yield reply;
+        return;
+      }
+      yield "Let me check. ";
+      const recent = this.state.recentProductIds.flatMap((id) => catalog.get(id) ?? []);
+      const { value: outcome, model } = await withFallback(this.env.AI, (m, s) => modelTurn(m, s, text, state, catalog, history, recent), { timeoutMs: TURN_TIMEOUT_MS, isEmpty: (o) => o.modelSilent, parent: signal });
+      this.#finish(text, outcome.state, outcome.reply, model, outcome.shown);
+      yield outcome.reply;
+    } catch (err) {
+      if (!(err instanceof ModelsUnavailableError)) throw err;
+      // Requirement 7.5: both models failed; apologise and leave the cart unchanged.
+      this.#broadcast({ type: "vm_turn", heard: text, reply: APOLOGY, model: "none (both models failed)", shown: [] });
+      yield APOLOGY;
+    }
+  }
+
+  #finish(heard: string, next: ShopperState, reply: string, model: string, shown: Product[]): void {
+    const recentProductIds = shown.length ? shown.map((p) => p.id) : this.state.recentProductIds;
+    this.setState({ ...this.state, cart: next.cart, allergies: next.allergies, pending: next.pending, recentProductIds });
+    this.#broadcast(this.#stateMessage());
+    this.#broadcast({ type: "vm_turn", heard, reply, model, shown });
+  }
+
+  #countTurn(): boolean {
+    const now = Date.now();
+    const usage = now - this.state.usage.hourStart >= HOUR_MS ? { hourStart: now, turns: 0 } : this.state.usage;
+    if (usage.turns >= MAX_TURNS_PER_HOUR) return false;
+    this.setState({ ...this.state, usage: { ...usage, turns: usage.turns + 1 } });
+    return true;
+  }
+
+  #expired(connection: Connection<ConnState>): boolean {
+    const at = connection.state?.connectedAt ?? 0;
+    if (Date.now() - at <= CONNECTION_CAP_MS) return false;
+    this.#send(connection, { type: "vm_refused", reason: "connection_expired", message: "You've been connected for an hour. Reload the page to keep shopping." });
+    connection.close(4001, "connection cap");
+    return true;
+  }
+
+  #hold(connectionId: string): Hold {
+    const existing = this.#holds.get(connectionId);
+    if (existing) return existing;
+    const created: Hold = { holding: false, parts: [] };
+    this.#holds.set(connectionId, created);
+    return created;
+  }
+
+  #scheduleFlush(connection: Connection, ms: number): void {
+    // cost-cap: one-shot, at most RELEASE_GRACE_MS, only during an open call; cleared in onCallEnd
+    this.#timers.once(`flush:${connection.id}`, ms, () => {
+      const hold = this.#holds.get(connection.id);
+      const text = (hold?.parts ?? []).join(" ").replace(/\s+/g, " ").trim();
+      if (hold) hold.parts = [];
+      this.#send(connection, { type: "vm_utterance", text });
+    });
+  }
+
+  #endHold(connectionId: string): void {
+    this.#timers.clear(`flush:${connectionId}`);
+    this.#holds.delete(connectionId);
+  }
+
+  #cartView(catalog: Catalog | null): CartView {
+    const lines = this.state.cart.map((l) => {
+      const p = catalog?.get(l.productId);
+      const price = p?.priceCents ?? 0;
+      return { productId: l.productId, name: p?.name ?? l.productId, quantity: l.quantity, priceCents: price, lineTotalCents: price * l.quantity };
+    });
+    return {
+      lines,
+      itemCount: cartItemCount(this.state.cart),
+      totalCents: catalog ? cartTotalCents(this.state.cart, catalog) : 0,
+      statusLine: catalog ? cartStatusLine(this.state.cart, catalog) : "",
+    };
+  }
+
+  #stateMessage(): ServerMessage {
+    const catalog = this.#catalog;
+    const p = this.state.pending;
+    return { type: "vm_state", cart: this.#cartView(catalog), allergies: this.state.allergies, question: p && catalog ? questionFor(p, catalog, this.state.allergies ?? []) : null };
+  }
+
+  #send(connection: Connection, msg: ServerMessage): void {
+    connection.send(JSON.stringify(msg));
+  }
+
+  #broadcast(msg: ServerMessage): void {
+    // Both tabs of one username share one assistant and cart (D45).
+    this.broadcast(JSON.stringify(msg));
+  }
+}
+
+function isCartQuestion(text: string): boolean {
+  return /\b(cart|basket)\b/i.test(text) && /\b(what|read|list|how much|total|in my)\b/i.test(text);
+}
+
+function cartReadout(state: ShopperState, catalog: Catalog): string {
+  if (state.cart.length === 0) return "Your cart is empty.";
+  const lines = state.cart.map((l) => `${l.quantity} of ${catalog.get(l.productId)?.name ?? "an unknown product"}`);
+  return `You have ${lines.join(", ")}. ${cartStatusLine(state.cart, catalog)}`;
+}

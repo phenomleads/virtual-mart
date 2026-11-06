@@ -1,0 +1,66 @@
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { USERNAME_MIN, normalizeUsername } from "../../shared/username";
+import { api } from "../api";
+import { usePageHeading } from "../use-page-heading";
+
+export const Route = createFileRoute("/login")({ component: LoginPage });
+
+function LoginPage() {
+  const navigate = useNavigate();
+  const heading = usePageHeading();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const errorId = useId();
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  // Errors are read out by moving focus to them (the app has one live region, on the store page).
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const username = String(form.get("username") ?? "");
+    const password = String(form.get("password") ?? "");
+    if (!normalizeUsername(username)) {
+      setError(`Your name for the store needs at least ${USERNAME_MIN} letters or numbers, with no spaces.`);
+      return;
+    }
+    setBusy(true);
+    const result = await api.login(username, password);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    await navigate({ to: "/setup" });
+  }
+
+  return (
+    <>
+      <h1 ref={heading} tabIndex={-1}>Welcome to Virtual Mart</h1>
+      <p>A grocery store you can shop by voice. Sign in to start.</p>
+      <form onSubmit={(e) => void onSubmit(e)} noValidate aria-describedby={error ? errorId : undefined}>
+        <p>
+          <label htmlFor="username">Your name for the store (at least {USERNAME_MIN} letters or numbers)</label>
+          <input id="username" name="username" autoComplete="username" required minLength={USERNAME_MIN} maxLength={32} />
+        </p>
+        <p>
+          <label htmlFor="password">Site password</label>
+          <input id="password" name="password" type="password" autoComplete="current-password" required />
+        </p>
+        {error && (
+          <p id={errorId} ref={errorRef} tabIndex={-1} className="problem">
+            <strong>Problem:</strong> {error}
+          </p>
+        )}
+        <p>
+          <button type="submit" disabled={busy}>
+            {busy ? "Signing in..." : "Sign in"}
+          </button>
+        </p>
+      </form>
+    </>
+  );
+}

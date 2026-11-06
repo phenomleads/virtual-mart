@@ -1,0 +1,318 @@
+// StoreSession: drives one store page. Wraps the SDK's VoiceClient (agents/voice/client), the
+// push-to-talk controller, the microphone input and the browser caps, and exposes a snapshot for React
+// (useSyncExternalStore). One voice call per F press (D32); the call ends after the reply (D33).
+//
+// Why VoiceClient and not the SDK's useVoiceAgent hook: the hook exposes only the last custom message, and
+// this page must handle every one (vm_utterance starts the turn; losing it loses the request).
+import { VoiceClient } from "agents/voice/client";
+import type { Product } from "../../shared/catalog";
+import type { CartView, ServerMessage } from "../../shared/protocol";
+import { TimerRegistry } from "../../shared/timers";
+import { PushToTalkInput } from "../audio/push-to-talk-input";
+import { PushToTalkController } from "../push-to-talk/push-to-talk";
+import type { PttKey } from "../push-to-talk/ptt-machine";
+import { say } from "../speech";
+import { Announcer } from "../status/announcer";
+
+// Browser caps (Requirement 13, D33, D47). The server has its own 150 s call cap.
+export const AFTER_RELEASE_MS = 15_000; // released, but no reply came back
+export const AFTER_REPLY_MS = 20_000; // reply finished and no new F hold
+export const MAX_CALL_MS = 120_000; // one call, whatever happens
+export const CONNECTION_MAX_MS = 60 * 60 * 1000; // reload needed after an hour (server enforces it too)
+
+export type Stage = "connecting" | "offline" | "press-start" | "ready" | "opening" | "recording" | "transcribing" | "deciding" | "speaking";
+
+export const STAGE_TEXT: Record<Stage, string> = {
+  connecting: "Connecting to the store...",
+  offline: "Not connected to the store.",
+  "press-start": "Connected. Press Enter to start shopping.",
+  ready: "Ready. Hold F and talk to the store assistant.",
+  opening: "Opening your microphone...",
+  recording: "Listening: you are talking. Release F when you are done.",
+  transcribing: "Turning your words into text...",
+  deciding: "The store assistant is thinking...",
+  speaking: "The store assistant is speaking.",
+};
+
+export type ConversationLine = { role: "shopper" | "assistant"; text: string };
+export type StoreSnapshot = {
+  stage: Stage;
+  connected: boolean;
+  started: boolean;
+  cart: CartView | null;
+  question: string | null;
+  products: Product[];
+  conversation: ConversationLine[];
+  interim: string;
+  level: number;
+  error: string | null;
+  lastModel: string | null;
+};
+
+const INITIAL: StoreSnapshot = { stage: "connecting", connected: false, started: false, cart: null, question: null, products: [], conversation: [], interim: "", level: 0, error: null, lastModel: null };
+const MAX_CONVERSATION_LINES = 40;
+
+export class StoreSession {
+  readonly announcer = new Announcer();
+  #snap: StoreSnapshot = INITIAL;
+  readonly #listeners = new Set<() => void>();
+  readonly #timers = new TimerRegistry();
+  readonly #input = new PushToTalkInput();
+  readonly #client: VoiceClient;
+  readonly #mode: "hold" | "flux";
+  readonly #onMicLost: () => void;
+  #keys: PushToTalkController | null = null;
+  #connectedAt = 0;
+  #inCall = false;
+  #holding = false;
+  #open = false;
+
+  /** No side effects here (React may construct twice); open() connects and starts listening. */
+  constructor(username: string, mode: "hold" | "flux", onMicLost: () => void) {
+    this.#mode = mode;
+    this.#onMicLost = onMicLost;
+    // End of speech comes from the F release; the long silence timeout stops a pause mid-hold ending it.
+    this.#client = new VoiceClient({ agent: "ShopperAgent", name: username, audioInput: this.#input, silenceDurationMs: 30_000 });
+    this.#wire();
+  }
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.#listeners.add(fn);
+    return () => this.#listeners.delete(fn);
+  };
+  getSnapshot = (): StoreSnapshot => this.#snap;
+
+  open(): void {
+    if (this.#open) return;
+    this.#open = true;
+    this.#keys = new PushToTalkController({
+      onActivate: (key) => void this.#onHold(key),
+      onRelease: (key, reason) => this.#onRelease(key, reason),
+      onEnter: () => void this.start(),
+    });
+    document.addEventListener("visibilitychange", this.#onVisibility);
+    window.addEventListener("pagehide", this.#onPageHide);
+    this.#connect();
+  }
+
+  /** Ends any call and stops listening. open() may run again afterwards (React StrictMode does this). */
+  dispose(): void {
+    if (!this.#open) return;
+    this.#open = false;
+    this.#endCall();
+    this.#keys?.dispose();
+    this.#keys = null;
+    this.#timers.clearAll();
+    document.removeEventListener("visibilitychange", this.#onVisibility);
+    window.removeEventListener("pagehide", this.#onPageHide);
+    this.#client.disconnect();
+    this.#update({ connected: false, started: false });
+  }
+
+  /** Enter or the Start button: Chrome needs one gesture on the page before it plays audio. */
+  async start(): Promise<void> {
+    if (this.#snap.started || !this.#snap.connected) return;
+    this.#update({ started: true });
+    this.#setStage("ready");
+    await say("Welcome to Virtual Mart. Hold F and tell the store assistant what you need.");
+  }
+
+  // ---- F hold -------------------------------------------------------------------------------------
+  async #onHold(key: PttKey): Promise<void> {
+    if (key === "J") {
+      void say("The chat room is coming soon.");
+      return;
+    }
+    if (!this.#snap.started) {
+      void say("Press Enter first to start shopping.");
+      return;
+    }
+    if (!this.#client.connected) {
+      this.#problem("The store is still connecting. Wait a moment and hold F again."); // 11.6: no call opened
+      return;
+    }
+    if (Date.now() - this.#connectedAt > CONNECTION_MAX_MS) {
+      this.#problem("You've been in the store for an hour. Reload the page to keep shopping.");
+      return;
+    }
+    this.#holding = true;
+    this.announcer.beginQuiet();
+    // Holding F while the assistant speaks stops the reply (D50): end that call; a new one opens below.
+    if (this.#client.status === "speaking") this.#endCall();
+    this.#timers.clear("after-release");
+    this.#timers.clear("after-reply");
+    this.#update({ error: null, interim: "" });
+    this.#setStage("opening");
+    // The cue hides the call startup; the microphone opens only after the cue has finished (D23).
+    const [ok] = await Promise.all([this.#ensureCall(), say("store assistant enabled")]);
+    if (!ok || !this.#holding) {
+      this.#afterHoldEnded();
+      return;
+    }
+    this.#input.talking = true;
+    if (this.#mode === "hold") this.#client.sendJSON({ type: "ptt_down" });
+    this.#setStage("recording");
+  }
+
+  #onRelease(key: PttKey, reason: string): void {
+    if (key !== "F" || !this.#holding) return;
+    this.#holding = false;
+    this.#input.talking = false; // silence keeps flowing, so speech-to-text stays connected
+    if (reason === "cap") void say("That's the limit for one request.");
+    if (!this.#inCall || this.#snap.stage === "opening") {
+      this.#afterHoldEnded();
+      return;
+    }
+    if (this.#mode === "hold") this.#client.sendJSON({ type: "ptt_up" });
+    this.#setStage("transcribing");
+    this.announcer.endQuiet(null);
+    this.#timers.once("after-release", AFTER_RELEASE_MS, () => {
+      this.#endCall();
+      this.#problem("I didn't get an answer in time. Hold F and try again.");
+    });
+  }
+
+  #afterHoldEnded(): void {
+    this.announcer.endQuiet(null);
+    if (this.#snap.stage === "opening" || this.#snap.stage === "recording") this.#setStage("ready");
+  }
+
+  async #ensureCall(): Promise<boolean> {
+    if (this.#inCall) return true;
+    this.#inCall = true;
+    // startCall() returns silently when not connected (spike 02b), so check before and after.
+    await this.#client.startCall();
+    if (!this.#client.connected || this.#client.error) {
+      this.#inCall = false;
+      this.#problem(this.#client.error ? `${this.#client.error}. Hold F to try again.` : "Lost the connection to the store. Hold F to try again.");
+      this.#setStage(this.#client.connected ? "ready" : "offline");
+      return false;
+    }
+    this.#timers.once("call-cap", MAX_CALL_MS, () => this.#endCall());
+    return true;
+  }
+
+  #endCall(): void {
+    this.#timers.clear("call-cap");
+    this.#timers.clear("after-release");
+    this.#timers.clear("after-reply");
+    this.#input.talking = false;
+    if (this.#holding) {
+      this.#holding = false;
+      this.#keys?.cancel("cap");
+    }
+    if (!this.#inCall) return;
+    this.#inCall = false;
+    this.#client.endCall();
+    if (this.#snap.started && this.#snap.connected) this.#setStage("ready");
+  }
+
+  // ---- Page lifecycle (Requirement 13.5: close when hidden or asleep) ------------------------------
+  #connect(): void {
+    this.#connectedAt = Date.now();
+    this.#setStage("connecting");
+    this.#client.connect();
+  }
+
+  #onVisibility = (): void => {
+    if (document.hidden) {
+      this.#endCall();
+      this.#client.disconnect();
+      this.#update({ connected: false });
+      this.#setStage("offline");
+    } else if (this.#open) {
+      this.#connect();
+    }
+  };
+  #onPageHide = (): void => this.dispose();
+
+  // ---- SDK events ---------------------------------------------------------------------------------
+  #wire(): void {
+    const c = this.#client;
+    c.addEventListener("connectionchange", (connected) => {
+      this.#update({ connected });
+      if (!connected) {
+        this.#inCall = false;
+        this.#setStage(document.hidden ? "offline" : "connecting");
+        return;
+      }
+      c.sendJSON({ type: "ptt_mode", mode: this.#mode });
+      this.#setStage(this.#snap.started ? "ready" : "press-start");
+    });
+    c.addEventListener("statuschange", (status) => {
+      if (status === "speaking") {
+        this.announcer.beginQuiet();
+        this.#setStage("speaking");
+        return;
+      }
+      if (this.#snap.stage === "speaking") {
+        // Reply audio finished: one status line with the kept stage and the cart (12.6).
+        this.announcer.endQuiet(this.#snap.cart?.statusLine ?? null);
+        this.#timers.once("after-reply", AFTER_REPLY_MS, () => this.#endCall());
+      }
+      if (status === "thinking") this.#setStage("deciding");
+      if (status === "idle") {
+        this.#inCall = false;
+        if (!this.#holding && this.#snap.started && this.#snap.connected) this.#setStage("ready");
+      }
+    });
+    c.addEventListener("interimtranscript", (t) => this.#update({ interim: t ?? "" }));
+    c.addEventListener("audiolevelchange", (level) => this.#update({ level: this.#input.talking ? Math.min(1, level * 4) : 0 }));
+    c.addEventListener("error", (err) => {
+      if (!err) return;
+      this.#inCall = false;
+      this.#problem(`${err}. Hold F to try again.`);
+      if (/NotAllowed|Permission|getUserMedia|microphone/i.test(err)) this.#onMicLost();
+    });
+    c.addEventListener("custommessage", (raw) => this.#onServerMessage(raw));
+  }
+
+  #onServerMessage(raw: unknown): void {
+    const msg = (typeof raw === "string" ? JSON.parse(raw) : raw) as ServerMessage;
+    switch (msg.type) {
+      case "vm_utterance":
+        if (msg.text) {
+          this.#setStage("deciding");
+          this.#client.sendText(msg.text);
+        } else {
+          this.#endCall();
+          this.#problem("I didn't catch that. Hold F and try again.");
+        }
+        return;
+      case "vm_state":
+        this.#update({ cart: msg.cart, question: msg.question });
+        return;
+      case "vm_turn": {
+        this.#timers.clear("after-release");
+        const conversation: ConversationLine[] = [...this.#snap.conversation, { role: "shopper", text: msg.heard }, { role: "assistant", text: msg.reply }];
+        this.#update({ conversation: conversation.slice(-MAX_CONVERSATION_LINES), products: msg.shown.length ? msg.shown : this.#snap.products, lastModel: msg.model, interim: "" });
+        return;
+      }
+      case "vm_refused":
+        this.#endCall();
+        this.#problem(msg.message);
+        return;
+      default:
+        return; // SDK messages (for example state sync) are not ours
+    }
+  }
+
+  /** Shows, speaks and announces a problem with a next step (Requirement 11.5). */
+  #problem(text: string): void {
+    this.#update({ error: text });
+    void say(text);
+  }
+
+  #setStage(stage: Stage): void {
+    if (this.#snap.stage === stage) return;
+    this.#update({ stage });
+    this.announcer.stage(STAGE_TEXT[stage]);
+  }
+
+  #update(patch: Partial<StoreSnapshot>): void {
+    const newError = patch.error && patch.error !== this.#snap.error ? patch.error : null;
+    this.#snap = { ...this.#snap, ...patch };
+    if (newError) this.announcer.say(newError); // errors reach the screen reader too (11.5)
+    for (const fn of this.#listeners) fn();
+  }
+}
