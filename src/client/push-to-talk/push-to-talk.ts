@@ -10,6 +10,12 @@ export type PttHandlers = {
   onRelease: (key: PttKey, reason: string) => void;
   /** Enter when no button has focus: used by pages for their main action. */
   onEnter?: () => void;
+  /**
+   * Runs once on the first key press or click while `needsFirstInput()` is true. That key or click does
+   * nothing else. Used after a page reload, when Chrome allows speech only after one user gesture.
+   */
+  onFirstInput?: () => void;
+  needsFirstInput?: () => boolean;
 };
 
 const isTyping = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable);
@@ -25,6 +31,7 @@ export class PushToTalkController {
     const opts = { capture: true, signal: this.#abort.signal };
     window.addEventListener("keydown", (e) => this.#onKeyDown(e), opts);
     window.addEventListener("keyup", (e) => this.#feed({ type: "keyup", code: e.code }), opts);
+    window.addEventListener("pointerdown", () => this.#firstInput(), opts);
     window.addEventListener("blur", () => this.#feed({ type: "cancel", reason: "blur" }), { signal: this.#abort.signal });
     document.addEventListener("visibilitychange", () => document.hidden && this.#feed({ type: "cancel", reason: "hidden" }), { signal: this.#abort.signal });
   }
@@ -44,7 +51,19 @@ export class PushToTalkController {
     this.#state = IDLE;
   }
 
+  /** True when the gesture was used as the first input (and should do nothing else). */
+  #firstInput(): boolean {
+    if (!this.#handlers.needsFirstInput?.()) return false;
+    this.#handlers.onFirstInput?.();
+    return true;
+  }
+
   #onKeyDown(e: KeyboardEvent): void {
+    // Modifier keys alone (screen reader commands) do not count as the first input.
+    if (!["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(e.key) && !e.repeat && this.#firstInput()) {
+      if (e.code === "KeyF" || e.code === "KeyJ") e.preventDefault();
+      return;
+    }
     if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !isTyping(e.target) && this.#handlers.onEnter) {
       e.preventDefault();
       this.#handlers.onEnter();

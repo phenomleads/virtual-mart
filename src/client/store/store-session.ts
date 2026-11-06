@@ -28,7 +28,7 @@ export type Stage = "connecting" | "offline" | "press-start" | "ready" | "openin
 export const STAGE_TEXT: Record<Stage, string> = {
   connecting: "Connecting to the store...",
   offline: "Not connected to the store.",
-  "press-start": "Connected. Choose Start shopping to hear the store.",
+  "press-start": "Connected. Press any key to start shopping.",
   ready: "Ready. Hold F and talk to the store assistant.",
   opening: "Opening your microphone...",
   recording: "Listening: you are talking. Release F when you are done.",
@@ -92,6 +92,10 @@ export class StoreSession {
       onActivate: (key) => void this.#onHold(key),
       onRelease: (key, reason) => this.#onRelease(key, reason),
       onEnter: () => void this.start(),
+      // After a reload Chrome blocks speech until one gesture: the first key or click opens the store and
+      // plays the opening message (user, 2026-11-06).
+      needsFirstInput: () => !this.#snap.started && this.#snap.connected,
+      onFirstInput: () => void this.start(),
     });
     document.addEventListener("visibilitychange", this.#onVisibility);
     window.addEventListener("pagehide", this.#onPageHide);
