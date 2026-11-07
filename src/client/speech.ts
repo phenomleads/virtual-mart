@@ -1,7 +1,7 @@
 // Browser speech for short cues and setup guidance (no microphone needed). The only module that uses
 // speechSynthesis (vm-voice-a11y VA-3). Every line goes through the Speech_Rewriter (Requirement 7.7).
 //
-// Chrome behaviours this handles (found 2026-11-06):
+// Chrome behaviors this handles (found 2026-11-06):
 // - speak() straight after cancel(), while something is still speaking, can be dropped silently. Leaving
 //   setup while "All set" was still playing lost the store's opening message. So when something is
 //   speaking we cancel it and start the new line a moment later.

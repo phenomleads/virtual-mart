@@ -4,7 +4,7 @@ import { TimerRegistry } from "../../shared/timers";
 import { HOLD_ARM_MS, IDLE, pttStep, type PttEffect, type PttEvent, type PttKey, type PttState } from "./ptt-machine";
 
 export const MAX_HOLD_MS = 30_000; // F: one request to the store assistant (D33)
-export const MAX_ROOM_HOLD_MS = 10 * 60 * 1000; // J: talking in the chat room (user, 2026-11-07, D64)
+export const MAX_ROOM_HOLD_MS = 10 * 60 * 1000; // J: talking in the block party (user, 2026-11-07, D64)
 
 export type PttHandlers = {
   onActivate: (key: PttKey) => void;

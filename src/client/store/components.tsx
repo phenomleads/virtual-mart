@@ -1,5 +1,5 @@
 // Store page parts. Plain regions, no live regions (the StatusAnnouncer speaks); every state is shown
-// in text and shape as well as colour (Requirement 12.3).
+// in text and shape as well as color (Requirement 12.3).
 import { nutritionLine, type Product } from "../../shared/catalog";
 import { formatDollars } from "../../shared/money";
 import type { CartView } from "../../shared/protocol";
@@ -98,12 +98,12 @@ export function CartList({ cart }: { cart: CartView | null }) {
   );
 }
 
-/** Chat room: who is in it and the chat log (transcript, joins, leaves). Never announced (Q26). */
+/** Block party: who is in it and the chat log (transcript, joins, leaves). Never announced (Q26). */
 export function ChatRoomPanel({ room }: { room: RoomSnapshot }) {
-  const status = { out: "You are not in the chat room. Hold J to join.", joining: "Joining the chat room...", in: room.talking ? "You are talking and listening (J held)." : "You are in the chat room. Hold J to talk and listen." }[room.status];
+  const status = { out: "You are not in the block party. Hold J to join.", joining: "Joining the block party...", in: room.talking ? "You are talking and listening (J held)." : "You are in the block party. Hold J to talk and listen." }[room.status];
   return (
     <section aria-labelledby="room-title">
-      <h2 id="room-title">Chat room</h2>
+      <h2 id="room-title">Block party</h2>
       <p className="stage" data-stage={room.talking ? "recording" : "idle"}>
         {room.talking ? "▶ " : ""}
         {status}
@@ -121,11 +121,11 @@ export function ChatRoomPanel({ room }: { room: RoomSnapshot }) {
           </ul>
         </>
       )}
-      <h3>Chat log</h3>
+      <h3>Block party log</h3>
       {room.log.length === 0 ? (
         <p>Nothing yet.</p>
       ) : (
-        <ol className="conversation" aria-label="Chat log">
+        <ol className="conversation" aria-label="Block party log">
           {room.log.map((l) => (
             <li key={l.id} data-role={l.kind}>
               {l.kind === "said" ? (

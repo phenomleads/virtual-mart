@@ -27,7 +27,7 @@ const HOUR_TEXT = "You've been in the store for an hour, so Virtual Mart paused.
 const MAX_FAILED_CONNECTS = 5;
 
 /** Spoken and shown when the store opens (user, 2026-11-06). */
-export const OPENING_MESSAGE = "To speak to the store assistant, press and hold F. Remember to release the F key when you're done speaking. To talk with other shoppers in the chat room, press and hold J.";
+export const OPENING_MESSAGE = "To speak to the store assistant, press and hold F. Remember to release the F key when you're done speaking. To talk with your friends and neighbors at the block party, press and hold J.";
 
 export type Stage = "connecting" | "offline" | "press-start" | "ready" | "opening" | "recording" | "transcribing" | "deciding" | "speaking" | "room-joining" | "room-talking" | "paused";
 
@@ -41,8 +41,8 @@ export const STAGE_TEXT: Record<Stage, string> = {
   transcribing: "Turning your words into text...",
   deciding: "The store assistant is thinking...",
   speaking: "The store assistant is speaking.",
-  "room-joining": "Joining the chat room...",
-  "room-talking": "Chat room: you are talking and listening. Release J to stop.",
+  "room-joining": "Joining the block party...",
+  "room-talking": "Block party: you are talking and listening. Release J to stop.",
   paused: "Paused because you were away. Press any key to come back.",
 };
 
@@ -125,7 +125,7 @@ export class StoreSession {
     this.#open = false;
     this.#endCall();
     this.#roomHolding = false;
-    void this.room.leave(); // Requirement 14.4: leave the chat room when the page closes
+    void this.room.leave(); // Requirement 14.4: leave the block party when the page closes
     this.#keys?.dispose();
     this.#keys = null;
     this.#timers.clearAll();
@@ -183,7 +183,7 @@ export class StoreSession {
     this.#setStage("recording");
   }
 
-  // ---- J hold: chat room (Requirement 10.4-10.6, D39) ------------------------------------------------
+  // ---- J hold: block party (Requirement 10.4-10.6, D39) ------------------------------------------------
   async #onRoomHold(): Promise<void> {
     if (!this.#snap.started) {
       void say("Choose Start shopping first.");
@@ -191,7 +191,7 @@ export class StoreSession {
     }
     this.#roomHolding = true;
     this.announcer.beginQuiet();
-    // No chat room while the store assistant speaks (10.6): holding J stops the reply.
+    // No block party while the store assistant speaks (10.6): holding J stops the reply.
     if (this.#client.status === "speaking") this.#endCall();
     this.#update({ error: null });
     if (!this.room.isIn) {
@@ -200,7 +200,7 @@ export class StoreSession {
       if (!joined || !this.#roomHolding) return this.#afterRoomHold();
     }
     // The microphone and the room's sound turn on only after the cue has finished (10.4).
-    await say("chat room enabled");
+    await say("block party enabled");
     if (!this.#roomHolding) return this.#afterRoomHold();
     this.room.hold();
     this.#setStage("room-talking");

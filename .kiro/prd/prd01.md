@@ -26,8 +26,8 @@ Status: DRAFT (huddle in progress). Last synced: 2026-11-04. Nothing is final un
 | Phase | Scope | Users |
 |-------|-------|-------|
 | 1 | Core engine. 2D store UI (no 3D). Voice store assistant, cart, voice chat room. Any request ("tomato") shows matching items on screen while the store assistant speaks a summary: price, unit price, coupon, label warnings | Sighted |
-| 2 | Blind mode: same engine, fully hands-free guided voice. Store assistant reads, navigates and acts (add/remove cart, read cart, join chat room) with spoken confirmation. Screen reader only needed for setup. Plus a game-like 2D look (user, 11-07): a little cartoonish, a little realistic, replacing the plain phase 1 page; same keyboard and screen reader rules (D65) | Blind / low vision; sighted |
-| 3 | 3D store: waypoint navigation, shelves, R3F primitives + canvas textures + CC0 meshes. Sighted only; for Design/Innovation points | Sighted |
+| 2 | One gamified 2D store for everyone (D70): blind, low-vision and sighted shoppers use the same pages; no separate blind app. Better guided voice for blind shoppers, coupons (D73), realistic-leaning game look (D71) | Everyone |
+| 3 | Optional 3D store mode with shelves, for sighted shoppers only (D70). The 2D store stays the accessible mode and must be complete on its own | Sighted |
 | Deferred | Riddles/coupons game, delivery and fee splitting, employee training, real checkout, Halloween decor | - |
 
 Core principle (all phases): the voice AI makes decisions and keeps the human in the loop by voice. Example: "Add 2 Sunny Farm tomatoes, $3.49 total? Say yes or no." Nothing changes in the cart without a spoken or keyed confirmation.
@@ -45,7 +45,7 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | D7 | Push-to-talk keys | Hold F = store assistant, hold J = friends (home-row keys with raised bumps, found by touch). No arrow keys (reserved for cart navigation), no function keys. Disabled while typing in a text field. Works with VoiceOver on, Quick Nav on or off, no role="application" needed (spike 01) | CLOSED |
 | D8 | Catalog data | 10 items. USDA FoodData Central (Foundation Foods / SR Legacy only, not Branded Foods) + Health Canada CNF (OGL-Canada attribution) + fictional house brands + our own prices. No Open Food Facts | CLOSED (license proof pending, see 7) |
 | D9 | Search store | Start with D1; move to Neon (pgvector + full-text) if D1 limits hurt | OPEN (spike) |
-| D10 | 3D assets (phase 3) | R3F primitives + canvas/SVG textures for packaged goods and price tags; CC0 kits (Kenney, KayKit) for organic meshes and shelf frames; no AI 3D generators | CLOSED |
+| D10 | 3D assets (phase 3) | R3F primitives + canvas/SVG textures for packaged goods and price tags; CC0 kits (Kenney, KayKit) for organic meshes and shelf frames. Corrected 2026-11-07 (user): AI-generated art IS allowed, as long as it does not copy someone else's artwork; the rules only forbid infringing material ("not violate the intellectual property rights ... copyright, trademark") and third-party trademarks (scratchpad/hard-rules.md). The earlier "no AI 3D generators" was our own choice, not a rule. Every asset's source and licence is still recorded (D71) | CLOSED |
 | D11 | Store assistant voice pipeline | Cloudflare first (`@cloudflare/voice`: STT -> LLM -> TTS). AWS (e.g. Nova Sonic) re-evaluated after cost comparison | CLOSED (start), AWS review OPEN |
 | D12 | Priorities | Accuracy > cost > latency (user, 11-05). Built for a competition, not thousands of users | CLOSED |
 | D13 | Blind mode goal | Guided voice replaces screen reader for the shopping flow; screen reader used for setup; semantic HTML kept as fallback | CLOSED (design details OPEN, see Q-I) |
@@ -97,11 +97,25 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | D62 | Idle tabs | Both a browser timer and a server timer (user, 11-07). Browser: 30 min without a key press or click pauses the store (disconnect, spoken message, next key reconnects). Server: two one-shot alarms per connect (31 and 61 min) close idle (30 min) or 1-hour-old sockets, cancelled when the last tab closes, never rescheduled. Reason: an idle tab costs almost nothing (it hibernates) but holds one of 20 tab slots | CLOSED |
 | D63 | Private site | Not indexable (user, 11-07: "we want this to be private and not indexable by google"; no SEO work). noindex header on every page, robots meta tag, robots.txt disallow all | CLOSED |
 | D64 | Chat room talk limit | One J hold may last 10 minutes (user, 11-07: it cut off too soon; was 30 s, shared with F). F stays 30 s per request. At the limit: "That's 10 minutes of talking. Hold J again to keep talking." The 20-minute room visit cap is unchanged | CLOSED |
-| D65 | Phase 2 look | Game-like 2D store, a little cartoonish and a little realistic, added to phase 2 next to blind mode (user, 11-07). Style, assets and licences: open until phase 2 starts | OPEN (details) |
+| D65 | Phase 2 look | Game-like 2D store, a little cartoonish and a little realistic, added to phase 2 next to blind mode (user, 11-07). Style, assets and licences: open until phase 2 starts | REPLACED by D70-D72 (11-07) |
 | D66 | Username limit | 15 names (user, 11-07; was 10). The chat room stays at 10 people and the store at 20 open tabs | CLOSED |
 | D67 | Deleting usernames | `node scripts/users.mjs list` and `delete <name> ...` (asks you to type "delete"). Deleting removes the name and that shopper's cart, allergies and conversation (the agent's storage), and takes them out of the chat room. Protected by an admin token in Secrets Store (VM_ADMIN_TOKEN) and .env.local; the store page never sees it. One-time setup: `SECRETS_STORE_ID=... node scripts/users.mjs setup`, then deploy | CLOSED |
 | D68 | Chrome DevTools MCP and VoiceOver | The MCP server's hidden Chrome is the same app as the shopper's Chrome and stopped VoiceOver working in it on the Mac (user, 11-07). Keep the `devtools` server off in Kiro; turn it on only for a check, then off, and quit and reopen Chrome before a VoiceOver test | CLOSED |
 | D69 | Chat room limits | Confirmed by the user 11-07: leave the room after 10 minutes without J (frees one of 10 places, stops per-minute billing for someone who walked away); 20 minutes in total, enforced by the server too | CLOSED |
+| D70 | Two modes, one app (user, 11-07) | 2D gamified store: for everyone, including blind shoppers (screen reader and voice). 3D store: optional mode for sighted shoppers only, later phase. Same store data, cart and voice in both; nothing exists only in 3D | CLOSED |
+| D71 | Phase 2 art | Realistic-leaning game look (user's sample 2). Three-way comparison, best one wins with no preference (user, 11-07): Kenney (CC0), KayKit (CC0), and images the agent generates with a Workers AI text-to-image model whose licence allows open-source publishing (licence check first). Only CC0 or self-made art; licence and source recorded per asset; no copies of others' artwork, no real brands | CLOSED (comparison pending) |
+| D72 | 2D layout | Three columns: left = talk (tabs: store assistant, chat room), middle = products for the current request (types, allergens, price, unit price, grams, coupons), right = cart, always visible. More on screen is fine for now; trim later (user, 11-07) | CLOSED (details OPEN) |
+| D73 | Coupons (moved from Deferred into phase 2, user 11-07) | Stored in D1 with the products, each with an expiry date; applied automatically, no action by the shopper; shown on products, in the cart and at checkout; the store assistant can list them. Fixed expiry dates in D1, chosen to last past the end of judging (after December 2026) (user, 11-07) | CLOSED |
+| D76 | Store assistant name | No name: always "store assistant" (user, 11-07) | CLOSED |
+| D77 | Allergen labels | Only standard lists, never made up: Health Canada's priority food allergens (and the US FDA major allergens for US shoppers); product data must cite its source | CLOSED |
+| D78 | Chat room people | No faces or photos; names only (user, 11-07) | CLOSED |
+| D79 | Cart and checkout (moved into phase 2) | Checkout is its own screen: review every item one last time, then place the order. Payment: pay on delivery, or a fictional credit card option; no real payment provider. Delivery with friends: a group delivery that neighbours can join to share the delivery fee (user, 11-07; was deferred "delivery and fee splitting"). Rules: D82 | CLOSED |
+| D80 | Product cards | Text is the real content (name, price, unit price, grams, allergens, coupon, expiry) and pictures are required too (user, 11-07) | CLOSED |
+| D74 | Screen sizes | Not blocking any screen. The app keeps its own aspect ratio and scales to fit the screen, never stretched or squashed (user, 11-07). Fit to screen with empty bars at the edges (letterbox); browser zoom not handled specially (user: do not worry about zoom) | CLOSED |
+| D75 | Deadlines | D17 dates are soft (user, 11-07): getting it right and winning first place come first | CLOSED |
+| D81 | Block party: why it exists (user, 11-07) | The chat room is renamed "Block party" (user: "for now"). It is for friends and neighbors: shoppers invite neighbors to share one delivery and split the fee. The store benefits because more deliveries go out together at the same time of day, and it may waive or reduce each person's separate delivery fee. The spoken cue is "block party enabled". Code names (RoomController, /api/room, RealtimeKit meeting) stay | CLOSED |
+| D83 | Language | American English everywhere: screens, speech, docs from now on (color, liters, neighbors, canceled). Proper names keep their spelling. Earlier docs are not rewritten | CLOSED |
+| D82 | Phase 2 answers (user, 11-07) | 16:9 at 1920x1080; cart buttons change the cart at once with a status line; Health Canada allergens only; about 50 products, 6 cards at a time; group delivery $10.00 split, at most 10 members, open 30 minutes; "Your orders" kept 30 days. Details: phase 2 requirements | CLOSED |
 | D61 | Guided tour | Dropped (user, 11-07: "drop it"); replaces D43. The opening message on the store page explains F and J | CLOSED |
 | D21 | Secrets/config files | `.env`, `.env.local`, `.env.<env>`, `.env.<env>.local`; no `.dev.vars` (Cloudflare skips .env files when .dev.vars exists). Only `.env.example` committed | CLOSED |
 | D20 | Supported platform | Desktop Chrome on Windows or macOS (user, 11-05; was macOS only). VoiceOver is the only screen reader tested so far; Windows screen reader is spec open question Q30 | CLOSED |
@@ -233,7 +247,9 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | Hooks: typecheck/lint on save, docs-sync reminder | TODO |
 | AWS cost comparison for voice and hosting | POSTPONED (after phase 1 works) |
 | Phase 1 | DONE 2026-11-07: all spec tasks closed, user end-to-end test passed |
-| Phase 2 (blind mode and game-like 2D look, D65), phase 3 | NEXT |
+| Phase 2 (one gamified 2D store for everyone, D70-D74) | NEXT |
+| Phase 3 (optional 3D mode, sighted only) | LATER |
+| Future: delivery addresses, to check the distance between neighbors and the real cost of a shared delivery (user, 11-07) | LATER |
 | Riddles, delivery, employee training, Halloween decor | POSTPONED |
 
 ## 7. Verified facts (with sources)

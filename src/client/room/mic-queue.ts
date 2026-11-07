@@ -1,4 +1,4 @@
-// Chat room microphone call queue (Requirement 10.7, 10.8; spike 03 ERR1100). The RealtimeKit SDK rejects
+// Block party microphone call queue (Requirement 10.7, 10.8; spike 03 ERR1100). The RealtimeKit SDK rejects
 // overlapping enableAudio/disableAudio calls, so calls run one at a time, and each call targets the J
 // state at the moment it starts. A quick press and release therefore settles on the right state.
 export type MicPort = {

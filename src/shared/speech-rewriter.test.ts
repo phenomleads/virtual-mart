@@ -9,7 +9,7 @@ describe("Speech_Rewriter examples (Requirement 7.7)", () => {
     ["$0.99", "99 cents"],
     ["$1.01", "1 dollar and 1 cent"],
     ["$1,234.50 total", "1234 dollars and 50 cents total"],
-    ["Oat beverage, 1.89 L", "Oat beverage, 1.89 litres"],
+    ["Oat beverage, 1.89 L", "Oat beverage, 1.89 liters"],
     ["Granola, 500g", "Granola, 500 grams"],
     ["2 lbs of apples", "2 pounds of apples"],
     ["$4.99/lb", "4 dollars and 99 cents per pound"],

@@ -1,6 +1,6 @@
 // Push-to-talk key state machine (Requirement 5). Pure: no DOM, no timers. The controller in
 // push-to-talk.ts feeds it key events and runs the effects it returns.
-// Rules: F = store assistant, J = chat room; a hold opens only after HOLD_ARM_MS (accidental taps do
+// Rules: F = store assistant, J = block party; a hold opens only after HOLD_ARM_MS (accidental taps do
 // nothing, D22); the key held first wins and the other does nothing until release (D50); auto-repeat,
 // modifier combinations and typing in a text field are ignored.
 

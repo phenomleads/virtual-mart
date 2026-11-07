@@ -1,4 +1,4 @@
-// RealtimeKit REST calls for the chat room (Requirement 10, 14). Endpoints from the Cloudflare API reference:
+// RealtimeKit REST calls for the block party (Requirement 10, 14). Endpoints from the Cloudflare API reference:
 //   GET  {app}/meetings/{meeting}/active-session            live_participants (404 = no session = 0)
 //   POST {app}/meetings/{meeting}/participants              add participant -> { id, token }
 //   POST {app}/meetings/{meeting}/participants/{id}/token   refresh token (same participant record)

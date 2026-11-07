@@ -3,7 +3,7 @@
 // checks below cannot race. No alarms: old rows are deleted on the next call.
 import { DurableObject } from "cloudflare:workers";
 
-export const MAX_USERNAMES = 15; // PRD01 D66 (was 10); the chat room stays at 10 people
+export const MAX_USERNAMES = 15; // PRD01 D66 (was 10); the block party stays at 10 people
 export const MAX_FAILED_LOGINS = 10;
 export const LOCK_WINDOW_MS = 15 * 60 * 1000;
 export const MAX_ROOM_PEOPLE = 10;
@@ -25,7 +25,7 @@ export class Registry extends DurableObject<Env> {
   }
 
   /**
-   * Chat room admission (Requirement 10.12, 10.13). `live` is the room's live participant count. Calls run
+   * Block party admission (Requirement 10.12, 10.13). `live` is the room's live participant count. Calls run
    * one at a time, and a granted join holds a reservation for ROOM_RESERVATION_MS (the time a browser
    * needs to join), so two people asking at once when 9 are inside cannot both get in.
    */

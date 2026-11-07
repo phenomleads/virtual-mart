@@ -30,6 +30,8 @@ Rules for every Durable Object we write:
 Evidence 2026-11-05 (all spike testing, account-wide, hourly): 09:00 1,979 requests / 46.0 GB-s / 359 s active; 10:00 1,984 / 30.2 GB-s / 236 s; 11:00 571 / 7.3 GB-s / 56 s. 400,000 GB-s are included each month on the paid plan, so a full day of testing used about 0.02% of it.
 
 ## Chat room (PRD01 D38, D39)
+
+Motivation (PRD01 D81, user 2026-11-07): the room, now called the Block party, is for friends and neighbors. Shoppers invite their neighbors so they can share one delivery and split the fee ($10.00 among up to 10). The store benefits from more deliveries going out together at the same time of day, and may waive or reduce separate delivery fees. Later: addresses, to check distance and real cost.
 - Engine: RealtimeKit with the official Core SDK `@cloudflare/realtimekit` 2.0.4 (Apache-2.0). Voice preset `vm_voice_friend` (view type AUDIO_ROOM, cloned from `group_call_participant`; the create-preset API docs list only GROUP_CALL, LIVESTREAM, LIVESTREAMER, WEBINAR, but AUDIO_ROOM was accepted).
 - Playback: the Core SDK does not play remote audio; use the official `rtk-participants-audio` component from `@cloudflare/realtimekit-ui` (repo Apache-2.0) and nothing else from the UI kit. Mic enable/disable calls must not overlap (SDK error ERR1100), so they are queued.
 - Hold J: `self.enableAudio()` + remote audio tracks `enabled = true`. Release: `self.disableAudio()` + remote tracks `enabled = false` (hear nothing). F and J never active together.

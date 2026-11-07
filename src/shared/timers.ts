@@ -6,7 +6,7 @@ export type TimerHandle = ReturnType<typeof setTimeout>;
 export class TimerRegistry {
   readonly #timers = new Map<string, TimerHandle>();
 
-  /** Runs fn once after ms. A timer already under this name is cancelled first. */
+  /** Runs fn once after ms. A timer already under this name is canceled first. */
   once(name: string, ms: number, fn: () => void): void {
     this.clear(name);
     this.#timers.set(

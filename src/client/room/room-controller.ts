@@ -1,4 +1,4 @@
-// RoomController: the chat room in the browser (Requirement 10, 14). Built on the official RealtimeKit Core
+// RoomController: the block party in the browser (Requirement 10, 14). Built on the official RealtimeKit Core
 // SDK; only the official rtk-participants-audio component is used, for playback (the Core SDK does not play
 // remote audio, spike 03). Rules:
 // - Hold J: your mic is on AND you hear the room. J released: mic off AND you hear nothing (D39).
@@ -76,24 +76,24 @@ export class RoomController {
       this.#mic = new MicQueue(
         { isOn: () => meeting.self.audioEnabled, enable: () => meeting.self.enableAudio(), disable: () => meeting.self.disableAudio() },
         () => this.#holding,
-        (err) => this.#events.onProblem(`The chat room microphone had a problem: ${String(err)}. Hold J to try again.`),
+        (err) => this.#events.onProblem(`The block party microphone had a problem: ${String(err)}. Hold J to try again.`),
       );
       this.#setHearing(false);
       this.#update({ status: "in" });
       this.#renderPeople();
-      this.#note("You joined the chat room.");
-      this.#timers.once("room-max", ROOM_MAX_MS, () => void this.leave("You left the chat room after 20 minutes. Hold J to join again."));
+      this.#note("You joined the block party.");
+      this.#timers.once("room-max", ROOM_MAX_MS, () => void this.leave("You left the block party after 20 minutes. Hold J to join again."));
       this.#resetIdle();
       return true;
     } catch (err) {
       this.#update({ status: "out" });
       void api.roomLeave();
-      this.#events.onProblem(`Could not join the chat room: ${String(err)}. Hold J to try again.`);
+      this.#events.onProblem(`Could not join the block party: ${String(err)}. Hold J to try again.`);
       return false;
     }
   }
 
-  /** J held and the "chat room enabled" cue has finished: mic on and hear the room. */
+  /** J held and the "block party enabled" cue has finished: mic on and hear the room. */
   hold(): void {
     if (!this.#meeting) return;
     this.#holding = true;
@@ -152,11 +152,11 @@ export class RoomController {
     const joined = meeting.participants.joined;
     joined.on("participantJoined", (p: RemoteParticipant) => {
       this.#gate(p);
-      this.#line("joined", p.name, `${p.name} joined the chat room.`);
+      this.#line("joined", p.name, `${p.name} joined the block party.`);
       this.#renderPeople();
     });
     joined.on("participantLeft", (p: RemoteParticipant) => {
-      this.#line("left", p.name, `${p.name} left the chat room.`);
+      this.#line("left", p.name, `${p.name} left the block party.`);
       this.#renderPeople();
     });
     joined.on("audioUpdate", (p: RemoteParticipant) => {
@@ -170,7 +170,7 @@ export class RoomController {
     });
     meeting.self.on("roomLeft", ({ state }: { state: string }) => {
       if (this.#meeting !== meeting) return; // we left ourselves
-      const message = state === "kicked" ? "You left the chat room after 20 minutes. Hold J to join again." : "You are no longer in the chat room. Hold J to join again.";
+      const message = state === "kicked" ? "You left the block party after 20 minutes. Hold J to join again." : "You are no longer in the block party. Hold J to join again.";
       void this.leave(message);
     });
   }
@@ -197,7 +197,7 @@ export class RoomController {
   }
 
   #resetIdle(): void {
-    this.#timers.once("room-idle", ROOM_IDLE_MS, () => void this.leave("You left the chat room after 10 minutes without holding J. Hold J to join again."));
+    this.#timers.once("room-idle", ROOM_IDLE_MS, () => void this.leave("You left the block party after 10 minutes without holding J. Hold J to join again."));
   }
 
   #renderPeople(): void {

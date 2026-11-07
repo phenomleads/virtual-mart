@@ -36,14 +36,14 @@ Usernames: use 2 new names for the two laptops (for example `laptopone1`, `lapto
 14. Shift+F and Cmd+F (Ctrl+F on Windows) do not start the assistant; typing F in a text box does not either.
 15. Sign out, sign in again with the same name: the cart and allergies are still there.
 
-## D. Chat room (hold J, two laptops, two names)
-1. Laptop 1 holds J: "chat room enabled", then talks. Laptop 2 hears it only while laptop 2 holds J too.
+## D. Block party (hold J, two laptops, two names)
+1. Laptop 1 holds J: "block party enabled", then talks. Laptop 2 hears it only while laptop 2 holds J too.
 2. Release J: your microphone is off and you hear nothing.
 2b. Talk while holding J for more than a minute: it keeps going. At 10 minutes: "That's 10 minutes of talking. Hold J again to keep talking."
 3. Holding F and J: whichever key went down first wins; the other does nothing.
 4. Hold J while the store assistant is speaking: the assistant stops.
-5. The chat log shows transcript lines and "joined" / "left" as text; the screen reader does not read them out while you hold a key.
-6. Close the tab on laptop 1: laptop 2's chat log shows that laptop 1 left.
+5. The block party log shows transcript lines and "joined" / "left" as text; the screen reader does not read them out while you hold a key.
+6. Close the tab on laptop 1: laptop 2's block party log shows that laptop 1 left.
 7. Write down the start and end times: the transcription cost with microphones off is read from them (task 9.5).
 8. (Last) Sign in with an 11th new name: "The store is full: it already has 10 shoppers."
 
@@ -57,7 +57,7 @@ Usernames: use 2 new names for the two laptops (for example `laptopone1`, `lapto
 VoiceOver on macOS (Chrome):
 1. Nothing is announced while F or J is held, or while the assistant speaks.
 2. Exactly one status line after each reply.
-3. Headings (VO+Cmd+H) reach: Virtual Mart, What is happening now, Conversation, Your cart, Chat room.
+3. Headings (VO+Cmd+H) reach: Virtual Mart, What is happening now, Conversation, Your cart, Block party.
 4. The cart list moves with the arrow keys.
 5. F and J still work with Quick Nav on and off.
 

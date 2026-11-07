@@ -1,6 +1,6 @@
-/* The only file with colour values (vm-voice-a11y rule VA-6). Every pair the UI uses is declared below
+/* The only file with color values (vm-voice-a11y rule VA-6). Every pair the UI uses is declared below
    and checked by the voice-a11y script: text 4.5:1, large text and controls ("ui") 3:1 (WCAG 2.1 AA).
-   Blue and dark orange are told apart by people with red-green colour blindness; every state also has
+   Blue and dark orange are told apart by people with red-green color blindness; every state also has
    a text label and a shape (border style, arrow, mark). */
 :root {
   --text: #1a1a1a;

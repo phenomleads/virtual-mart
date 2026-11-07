@@ -70,7 +70,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   }
 
   override createTranscriber() {
-    // Product words help speech-to-text recognise "Roma" or "granola" (Flux keyterms option).
+    // Product words help speech-to-text recognize "Roma" or "granola" (Flux keyterms option).
     const keyterms = this.#catalog ? [...new Set([...this.#catalog.values()].flatMap((p) => [p.brand, ...p.keywords]))] : [];
     return new WorkersAIFluxSTT(this.env.AI, { keyterms });
   }
@@ -114,7 +114,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     await this.#cancelIdleChecks();
     // cost-cap: two one-shot alarms per connect (IDLE_CHECK_S, HOUR_CHECK_S); closeIdleConnections never schedules
     const idleCheck = await this.schedule(IDLE_CHECK_S, "closeIdleConnections");
-    // cost-cap: one-shot, HOUR_CHECK_S; replaced on the next connect, cancelled when the last tab closes
+    // cost-cap: one-shot, HOUR_CHECK_S; replaced on the next connect, canceled when the last tab closes
     const hourCheck = await this.schedule(HOUR_CHECK_S, "closeIdleConnections");
     this.setState({ ...this.state, idleCheckIds: [idleCheck.id, hourCheck.id] });
   }
@@ -269,9 +269,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     this.#broadcast({ type: "vm_turn", heard, reply, model, shown });
   }
 
-  // ---- Chat room (Requirement 10, 14; called by the Worker over RPC) ---------------------------------
+  // ---- Block party (Requirement 10, 14; called by the Worker over RPC) ---------------------------------
 
-  /** Join token for the default chat room. Admission (room size) is checked by the Registry first. */
+  /** Join token for the default block party. Admission (room size) is checked by the Registry first. */
   async joinRoom(): Promise<{ ok: true; token: string } | { ok: false; reason: "rate_limited" }> {
     const now = Date.now();
     const room = now - this.state.room.hourStart >= HOUR_MS ? { ...this.state.room, hourStart: now, joins: 0 } : this.state.room;
@@ -293,7 +293,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
 
   /**
    * Admin script (D67): deletes everything this shopper has (cart, allergies, conversation, alarms) and
-   * closes their tabs. Leaves the chat room first. The SDK's destroy() deletes all storage and ends the
+   * closes their tabs. Leaves the block party first. The SDK's destroy() deletes all storage and ends the
    * object; the next sign-in with this name starts empty.
    */
   async forgetShopper(): Promise<void> {

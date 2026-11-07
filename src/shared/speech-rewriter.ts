@@ -14,6 +14,6 @@ export function rewriteForSpeech(text: string): string {
     .replace(/\/\s*lbs?\b/gi, " per pound")
     .replace(/(\d)\s*lbs?\b/gi, "$1 pounds")
     .replace(/\blbs?\b/gi, "pounds")
-    .replace(/(\d)\s*L\b/g, "$1 litres")
+    .replace(/(\d)\s*L\b/g, "$1 liters")
     .replace(/(\d)\s*g\b/g, "$1 grams");
 }
