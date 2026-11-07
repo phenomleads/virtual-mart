@@ -100,6 +100,8 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | D65 | Phase 2 look | Game-like 2D store, a little cartoonish and a little realistic, added to phase 2 next to blind mode (user, 11-07). Style, assets and licences: open until phase 2 starts | OPEN (details) |
 | D66 | Username limit | 15 names (user, 11-07; was 10). The chat room stays at 10 people and the store at 20 open tabs | CLOSED |
 | D67 | Deleting usernames | `node scripts/users.mjs list` and `delete <name> ...` (asks you to type "delete"). Deleting removes the name and that shopper's cart, allergies and conversation (the agent's storage), and takes them out of the chat room. Protected by an admin token in Secrets Store (VM_ADMIN_TOKEN) and .env.local; the store page never sees it. One-time setup: `SECRETS_STORE_ID=... node scripts/users.mjs setup`, then deploy | CLOSED |
+| D68 | Chrome DevTools MCP and VoiceOver | The MCP server's hidden Chrome is the same app as the shopper's Chrome and stopped VoiceOver working in it on the Mac (user, 11-07). Keep the `devtools` server off in Kiro; turn it on only for a check, then off, and quit and reopen Chrome before a VoiceOver test | CLOSED |
+| D69 | Chat room limits | Confirmed by the user 11-07: leave the room after 10 minutes without J (frees one of 10 places, stops per-minute billing for someone who walked away); 20 minutes in total, enforced by the server too | CLOSED |
 | D61 | Guided tour | Dropped (user, 11-07: "drop it"); replaces D43. The opening message on the store page explains F and J | CLOSED |
 | D21 | Secrets/config files | `.env`, `.env.local`, `.env.<env>`, `.env.<env>.local`; no `.dev.vars` (Cloudflare skips .env files when .dev.vars exists). Only `.env.example` committed | CLOSED |
 | D20 | Supported platform | Desktop Chrome on Windows or macOS (user, 11-05; was macOS only). VoiceOver is the only screen reader tested so far; Windows screen reader is spec open question Q30 | CLOSED |
@@ -230,7 +232,8 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | Kiro spec for phase 1 (requirements -> design -> tasks) | IN PROGRESS: Kiro setup (task 0) and scaffold (task 1) done 2026-11-06, `pnpm run verify` green; next: Analyze Requirements (0.1), then task 2 |
 | Hooks: typecheck/lint on save, docs-sync reminder | TODO |
 | AWS cost comparison for voice and hosting | POSTPONED (after phase 1 works) |
-| Phase 2, phase 3 | POSTPONED |
+| Phase 1 | DONE 2026-11-07: all spec tasks closed, user end-to-end test passed |
+| Phase 2 (blind mode and game-like 2D look, D65), phase 3 | NEXT |
 | Riddles, delivery, employee training, Halloween decor | POSTPONED |
 
 ## 7. Verified facts (with sources)

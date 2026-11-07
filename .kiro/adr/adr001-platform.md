@@ -87,6 +87,7 @@ TTS dominates. Open: whether Flux bills for audio sent or for the whole open ses
 | Flux billing basis (audio sent vs session): with silence frames both are the same, so it no longer changes the design; cost bounded by D33 | CLOSED |
 | Spike 02b store assistant voice | DONE (user confirmed working, 11-05) |
 | RealtimeKit room spike (spike 03) | DONE, PASS on two laptops |
+| Chrome DevTools MCP vs VoiceOver (D68) | Keep the MCP server off except for checks: its hidden Chrome stopped VoiceOver in the user's Chrome on the Mac |
 | Idle WebSocket hibernation check (D37) | DONE: socket client 3.6 s active in 65 min; cancelled-upgrade 15 min awake object reproduced and fixed (D59); real Chrome 65 min run in evidence |
 | AWS Nova Sonic / Omni accuracy + cost check | PENDING (after MVP) |
 
