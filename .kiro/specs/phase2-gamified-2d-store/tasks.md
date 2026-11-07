@@ -1,0 +1,69 @@
+# Implementation Plan: Phase 2, gamified 2D store
+
+Each task cites the requirements it covers. Test online, not on localhost (user). After every deploy: check-live, then the post-deploy duration check. Keep PRD01, ADRs, specs and .kiro/evidence in sync in the same step.
+
+- [ ] 1. Checks before building (design "Risks")
+  - [ ] 1.1 Confirm the current Health Canada priority food allergen list and its wording from Health Canada's own page; record the source and date in .kiro/evidence; fix the list in design.md if it differs
+    - _Requirements: 5.1, 5.2_
+  - [ ] 1.2 Confirm in ext-docs that the RealtimeKit Core SDK can broadcast a message to everyone in the meeting (name, payload size, rate limits); record the result; if not possible, propose an alternative to the user
+    - _Requirements: 9.3_
+
+- [ ] 2. Pricing module
+  - [ ] 2.1 `src/shared/pricing.ts`: unit price with coupon by date (America/Toronto), cart totals with savings, fee split in whole cents
+    - _Requirements: 6.2, 6.6, 7.1, 9.2_
+  - [ ] 2.2 Property tests: coupon pricing (Property 1), fee split (Property 2), order total (Property 5)
+    - _Requirements: 6.2, 9.2, 8.2_
+
+- [ ] 3. Catalog and coupons in D1
+  - [ ] 3.1 Product list of about 50 items in 8 categories with fictional brands, sizes, prices, keywords, Health Canada allergens with source; keep the 10 phase 1 ids; review the list with the user before writing SQL
+    - _Requirements: 5.1-5.4, 10.3_
+  - [ ] 3.2 Migration 0004: new product columns, coupons table (fixed 2027 expiry dates), new products; CNF nutrition for the new products (scripts/cnf)
+    - _Requirements: 6.1, 10.3_
+  - [ ] 3.3 Allergen type and data migration: Health Canada names; map saved allergy lists (egg to eggs, peanut to peanuts, wheat to wheat and triticale); update the allergy question and classify schema; eval re-run online
+    - _Requirements: 5.1, 4.5_
+
+- [ ] 4. Product pictures
+  - [ ] 4.1 `scripts/art/gen-products.mjs`: FLUX.1 schnell per product, no text, resized to 512 px with sips, into public/products/; manifest with model, prompt, date and licence
+    - _Requirements: 10.1, 10.2, 10.4_
+  - [ ] 4.2 Generate all pictures; user reviews them; regenerate rejects; evidence row with count and cost
+    - _Requirements: 10.1, 10.2_
+
+- [ ] 5. HTML mock for the user (before app code)
+  - [ ] 5.1 Static mock of the Stage with the three columns, real pictures and real data for "tomatoes"; shown as an artifact; user approves layout, sizes and colors
+    - _Requirements: 2, 3, 4, 7_
+
+- [ ] 6. Stage and three columns
+  - [ ] 6.1 `Stage.tsx`: 1920x1080 scaled with transform, letterbox color from tokens; property test for fit and 16:9 (Property 3)
+    - _Requirements: 2.1-2.4_
+  - [ ] 6.2 Talk panel with ARIA tabs (Store assistant, Block party); F and J select their tab without announcing it; hints always shown
+    - _Requirements: 3.1-3.5_
+  - [ ] 6.3 Product panel and Product card (reading order from design.md); 6 at a time, "6 of N shown", Show more; allergy warning first; Coupons button and Coupon list
+    - _Requirements: 4.1-4.7, 6.3-6.5_
+  - [ ] 6.4 Store assistant: `list_coupons` tool, up to 12 products in `vm_turn.shown`, still 3 spoken
+    - _Requirements: 4.7, 6.4_
+  - [ ] 6.5 Cart panel with + / - / Remove, totals and savings, Read my cart aloud, Go to checkout, Your orders; `cart_set` message through the Cart_Reducer with one status line; property test (Property 4)
+    - _Requirements: 7.1-7.5_
+  - [ ] 6.6 New color pairs in tokens.css with contrast comments; motion only with prefers-reduced-motion: no-preference
+    - _Requirements: 1.3, 11.4_
+
+- [ ] 7. Checkout, orders and group delivery
+  - [ ] 7.1 `/checkout` route: items, delivery, payment (Pay on delivery, Demo card ending 4242), total, Place my order; focus on h1
+    - _Requirements: 8.1-8.5_
+  - [ ] 7.2 `place_order` message and `orders` table in ShopperAgent (30 days); confirmation shown and spoken; Your orders list
+    - _Requirements: 8.6_
+  - [ ] 7.3 Voice: `place_order` pending question written by code, applied after yes
+    - _Requirements: 8.7_
+  - [ ] 7.4 Registry: groups and members tables, open, join, leave, list; expiry by date, no alarm; property test (Property 6)
+    - _Requirements: 9.1, 9.2, 9.4, 12.2_
+  - [ ] 7.5 Block party notice when a group opens, gains or loses a member (method from task 1.2)
+    - _Requirements: 9.3_
+
+- [ ] 8. Checkpoint: verify, deploy, online tests
+  - [ ] 8.1 `pnpm run verify`; cost-auditor and a11y-reviewer agents; deploy; check-live; post-deploy duration check
+    - _Requirements: 11.1, 12.1_
+  - [ ] 8.2 Lighthouse accessibility 100 on Store and Checkout screens (Chrome DevTools MCP, then turn it off, D68); Playwright keyboard run of search, add, checkout
+    - _Requirements: 11.2_
+  - [ ] 8.3 Phase 2 checklist for the user (VoiceOver on macOS, NVDA on Windows, two laptops for group delivery)
+    - _Requirements: 11.3_
+
+- [ ] 9. Final checkpoint: PRD01, ADRs, evidence and both specs up to date; ask the user to review
