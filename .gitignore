@@ -22,5 +22,9 @@ coverage/
 # Third-party docs (re-downloadable)
 ext-docs/
 
+# Test and tool output (browser profiles, Lighthouse reports, screenshots, temp files). Kept inside the
+# repo so nothing is written elsewhere on the Mac (user, 2026-11-07)
+.spike-out/
+
 # Moved-away files kept for restore
 .trash/

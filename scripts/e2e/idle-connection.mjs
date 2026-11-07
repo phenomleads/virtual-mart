@@ -9,7 +9,7 @@ const minutes = Number(minutesArg ?? 65);
 const base = process.env.WS_BASE ?? "wss://virtual-mart.phenomleads.workers.dev";
 const c = readFileSync(jarPath, "utf8").split("\n").find((l) => l.includes("vm_session"))?.split("\t") ?? [];
 const t0 = Date.now();
-const stamp = () => `${new Date().toISOString()} +${Math.round((Date.now() - t0) / 1000)}s`;
+const stamp = () => `${new Date().toLocaleString("sv-SE", { timeZone: "America/Toronto" })} Toronto +${Math.round((Date.now() - t0) / 1000)}s`;
 const ws = new WebSocket(`${base}/agents/shopper-agent/${user}`, { headers: { cookie: `${c[5]}=${c[6]}` } });
 ws.addEventListener("open", () => console.info(`${stamp()} connected`));
 ws.addEventListener("message", (e) => typeof e.data === "string" && console.info(`${stamp()} message ${String(e.data).slice(0, 80)}`));

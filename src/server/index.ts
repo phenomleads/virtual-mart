@@ -23,7 +23,7 @@ const LoginBody = z.object({ password: z.string().max(200), username: z.string()
 
 const LOGIN_ERRORS = {
   wrong_password: "That site password is not right. Please check it and try again.",
-  bad_username: "Your name for the store needs at least 7 letters or numbers, with no spaces.",
+  bad_username: "Your name for the store needs at least 7 English letters or numbers, with no spaces, dashes, underscores or other symbols. For example: margaret1.",
   locked: "Too many wrong passwords from this computer. Please wait 15 minutes and try again.",
   store_full: "The store is full: it already has 10 shoppers. Please use one of the existing names.",
 } as const;

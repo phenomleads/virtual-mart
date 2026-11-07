@@ -20,13 +20,16 @@ import { Announcer } from "../status/announcer";
 export const AFTER_RELEASE_MS = 15_000; // released, but no reply came back
 export const AFTER_REPLY_MS = 20_000; // reply finished and no new F hold
 export const MAX_CALL_MS = 120_000; // one call, whatever happens
-export const CONNECTION_MAX_MS = 60 * 60 * 1000; // reload needed after an hour (server enforces it too)
+export const CONNECTION_MAX_MS = 60 * 60 * 1000; // pause after an hour (server enforces it too)
+export const IDLE_PAUSE_MS = 30 * 60 * 1000; // no key press or click for 30 minutes (Requirement 15.9)
+const IDLE_TEXT = "You were away for 30 minutes, so Virtual Mart paused. Press any key to come back.";
+const HOUR_TEXT = "You've been in the store for an hour, so Virtual Mart paused. Press any key to keep shopping.";
 const MAX_FAILED_CONNECTS = 5;
 
 /** Spoken and shown when the store opens (user, 2026-11-06). */
 export const OPENING_MESSAGE = "To speak to the store assistant, press and hold F. Remember to release the F key when you're done speaking. To talk with other shoppers in the chat room, press and hold J.";
 
-export type Stage = "connecting" | "offline" | "press-start" | "ready" | "opening" | "recording" | "transcribing" | "deciding" | "speaking" | "room-joining" | "room-talking";
+export type Stage = "connecting" | "offline" | "press-start" | "ready" | "opening" | "recording" | "transcribing" | "deciding" | "speaking" | "room-joining" | "room-talking" | "paused";
 
 export const STAGE_TEXT: Record<Stage, string> = {
   connecting: "Connecting to the store...",
@@ -40,6 +43,7 @@ export const STAGE_TEXT: Record<Stage, string> = {
   speaking: "The store assistant is speaking.",
   "room-joining": "Joining the chat room...",
   "room-talking": "Chat room: you are talking and listening. Release J to stop.",
+  paused: "Paused because you were away. Press any key to come back.",
 };
 
 export type ConversationLine = { role: "shopper" | "assistant"; text: string };
@@ -78,6 +82,8 @@ export class StoreSession {
   #inCall = false;
   #holding = false;
   #open = false;
+  /** Disconnected because of the idle or hour limit; the next key press or click reconnects. */
+  #paused = false;
 
   /** No side effects here (React may construct twice); open() connects and starts listening. */
   constructor(username: string, mode: "hold" | "flux", onMicLost: () => void) {
@@ -103,8 +109,10 @@ export class StoreSession {
       onEnter: () => void this.start(),
       // After a reload Chrome blocks speech until one gesture: the first key or click opens the store and
       // plays the opening message (user, 2026-11-06).
-      needsFirstInput: () => !this.#snap.started && this.#snap.connected,
-      onFirstInput: () => void this.start(),
+      // While paused, the first key or click only reconnects (it does not start a request).
+      needsFirstInput: () => this.#paused || (!this.#snap.started && this.#snap.connected),
+      onFirstInput: () => (this.#paused ? this.#resume() : void this.start()),
+      onActivity: () => this.#touch(),
     });
     document.addEventListener("visibilitychange", this.#onVisibility);
     window.addEventListener("pagehide", this.#onPageHide);
@@ -153,7 +161,7 @@ export class StoreSession {
       return;
     }
     if (Date.now() - this.#connectedAt > CONNECTION_MAX_MS) {
-      this.#problem("You've been in the store for an hour. Reload the page to keep shopping.");
+      this.#pause(HOUR_TEXT);
       return;
     }
     this.#holding = true;
@@ -202,7 +210,7 @@ export class StoreSession {
     if (!this.#roomHolding) return;
     this.#roomHolding = false;
     this.room.release();
-    if (reason === "cap") void say("That's the limit for one turn in the chat room.");
+    if (reason === "cap") void say("That's 10 minutes of talking. Hold J again to keep talking.");
     this.#afterRoomHold();
   }
 
@@ -283,7 +291,36 @@ export class StoreSession {
     });
   }
 
+  // ---- Idle pause (Requirement 15.9, D62): the server closes idle tabs too, a minute later ------------
+  /** Any key press or click: restart the 30-minute idle timer. */
+  #touch(): void {
+    if (!this.#open || this.#paused) return;
+    // cost-cap: IDLE_PAUSE_MS, one-shot; replaced on every key press, cleared in dispose()
+    this.#timers.once("idle", IDLE_PAUSE_MS, () => this.#pause(IDLE_TEXT));
+  }
+
+  #pause(text: string): void {
+    if (!this.#open || this.#paused) return;
+    this.#paused = true;
+    this.#timers.clear("idle");
+    this.#endCall();
+    this.#roomHolding = false;
+    void this.room.leave();
+    this.#client.disconnect(); // no automatic reconnect while paused
+    this.#update({ connected: false });
+    this.#setStage("paused");
+    this.#problem(text);
+  }
+
+  #resume(): void {
+    if (!this.#paused) return;
+    this.#paused = false;
+    this.#update({ error: null });
+    this.#connect();
+  }
+
   #onVisibility = (): void => {
+    if (this.#paused) return; // already disconnected; the next key press or click reconnects
     if (document.hidden) {
       this.#endCall();
       this.#roomHolding = false;
@@ -318,6 +355,7 @@ export class StoreSession {
         return;
       }
       c.sendJSON({ type: "ptt_mode", mode: this.#mode });
+      this.#touch();
       this.#setStage(this.#snap.started ? "ready" : "press-start");
       // Coming from setup, the shopper has already pressed a button on this page, so Chrome lets us speak:
       // open the store and say the opening message right away. Only on a fresh reload (no key press or
@@ -374,6 +412,8 @@ export class StoreSession {
         return;
       }
       case "vm_refused":
+        // Closed by the server's idle or hour check: pause, so the page does not reconnect by itself.
+        if (msg.reason === "idle" || msg.reason === "connection_expired") return this.#pause(msg.message);
         this.#endCall();
         this.#problem(msg.message);
         return;

@@ -67,7 +67,7 @@ Holds: usernames (max 10), open tabs per username (max 2) and total (max 20), fa
 | PushToTalkInput | 02b ptt-input.ts | silence frames, mic while F held |
 | RoomController | 03 room.ts | RealtimeKit Core SDK, queued mic calls, hear only while J held |
 | PipelineDisplay | 02b index.html | stage (not announced), level, transcript, chat log, errors |
-| GuidedTour | new | two live parts: store assistant, chat room |
+| GuidedTour | dropped 2026-11-07 (D61) | not built |
 
 ## Data Models
 
@@ -136,14 +136,17 @@ First turn with `allergies_asked` unset: the assistant asks, the model extracts 
 
 | What | Browser | Server | Cleared on |
 |------|---------|--------|-----------|
-| F or J hold | 30 s | - | release |
+| F hold | 30 s | - | release |
+| J hold | 10 min (D64) | - | release |
 | Voice call after release, no reply | 15 s | - | reply |
 | Voice call after reply | 20 s | - | next F hold |
 | Voice call total | 120 s | 150 s (forceEndCall) | call end |
 | ShopperAgent connection | close when tab hidden or computer sleeps | close after 1 hour | socket close |
+| Idle store tab (no key or click) | pause after 30 min | close after 31 min without use; 1-hour check at 61 min (one-shot alarms, D62) | key press or click; last tab closes |
 | Chat room idle (no J) | 10 min | - | J hold |
 | Chat room total | 20 min | 20 min (one-shot timer removes participant) | leave |
 | Transcript | - | delete after 1 day | - |
+| Pending I/O after the client is gone | - | none: flag `durable_object_io_tasks_do_not_prevent_eviction` (D59) | - |
 
 Rules (D37): only one-shot `setTimeout`; no `setInterval`; no alarms that reschedule themselves; every timer id kept in a map and cleared in the matching end handler. Sleep is detected with the Page Lifecycle `freeze` and `visibilitychange` events.
 

@@ -278,7 +278,7 @@ Changed by the user 2026-11-06: one recording step replaces the separate hearing
 
 #### Acceptance Criteria
 
-1. WHEN a J Hold reaches 30 seconds, THE Push_To_Talk_Controller SHALL end the Hold as if J were released.
+1. WHEN a J Hold reaches 10 minutes, THE Push_To_Talk_Controller SHALL end the Hold as if J were released (was 30 seconds; changed by the user 2026-11-07, PRD01 D64).
 2. WHEN 10 minutes pass after joining the Chat_Room or after the last J Hold ended, with no J Hold since then, THE Room_Controller SHALL leave the Chat_Room.
 3. WHEN a Shopper has been in the Chat_Room for 20 minutes, THE Room_Controller SHALL leave the Chat_Room (Q5).
 4. WHEN the Store_Page is unloaded, THE Room_Controller SHALL leave the Chat_Room.
@@ -299,8 +299,12 @@ Changed by the user 2026-11-06: one recording step replaces the separate hearing
 5. THE Virtual_Mart SHALL close any Store_Assistant connection that has been open 1 hour, and THE Store_Page SHALL close its connection when the tab is hidden or the computer sleeps; state stays in Durable Object SQLite for the next visit (Q7).
 6. IF a model or network call fails, THEN THE Virtual_Mart SHALL retry at most N times (N: Open question Q28), then report the error in the Pipeline_Display.
 7. WHEN a Room_Transcript is 1 day old, THE Virtual_Mart SHALL delete it (Q6).
+8. THE Virtual_Mart SHALL NOT let pending I/O keep a Durable Object in memory after its client is gone (compatibility flag `durable_object_io_tasks_do_not_prevent_eviction`, PRD01 D59).
+9. WHEN a Store_Page has had no key press or click for 30 minutes, THE Store_Page SHALL disconnect and say how to come back, and THE Store_Assistant SHALL close any connection with no use for 30 minutes as a backstop (PRD01 D62).
 
 ### Requirement 16: Guided first-use tour (reviewer request, 2026-11-05)
+
+DROPPED 2026-11-07 (user: "drop it"; PRD01 D61). Kept for the record; not built.
 
 
 **User Story:** As a first-time Shopper, I want a short interactive walkthrough of the store, so that I know how to talk to the store assistant and the chat room before I shop.

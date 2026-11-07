@@ -1,6 +1,6 @@
 # R02: Kiro features plan (research, before phase 1 coding)
 
-Status: DECIDED 2026-11-06 (K1-K7 below). Built the same day: A1, A2, H2-H5, T2-T5, W1, W2, P1 (tasks updated). Still to do: S2 (Analyze Requirements), M2, M3 (tasks 8.7, 11.2), P2, P3, S3-S5.
+Status: DECIDED 2026-11-06 (K1-K7 below). Built the same day: A1, A2, H2-H5, T2-T5, W1, W2, P1 (tasks updated). Still to do: S2 (Analyze Requirements), P2, P3, S3-S5. M2 done 2026-11-07 with Playwright MCP instead of chrome-devtools-mcp (task 8.7, PRD01 D60); M3 done with a script instead of an MCP (task 11.2).
 Plan owner doc: .kiro/prd/prd03-kiro-features.md. Usage log with proof: .kiro/evidence/README.md.
 
 ## Why this matters (rules, quoted from scratchpad/hard-rules.md)

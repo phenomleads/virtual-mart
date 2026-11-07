@@ -83,7 +83,7 @@
 
 - [x] 7. Checkpoint: ShopperAgent tests and eval pass; ask the user if questions arise
 
-- [ ] 8. Browser: login, setup and store page
+- [x] 8. Browser: login, setup and store page
   - [x] 8.1 Login page (site password, username rule, plain errors)
     - _Requirements: 1.1, 1.2, 1.9, 12.1_
   - [x] 8.2 SetupPage from spike 02b: three checks, five failure causes with macOS and Windows fix steps, drawings, Enter to retry, 10 s speaker timeout CHANGED 2026-11-06 (user): two steps only, shopper-controlled Start/Stop recording with playback; no speaker step; pass kept in memory only.
@@ -97,7 +97,7 @@
 
   - [x] 8.6 Product display, cart list (arrow keys), PipelineDisplay (stage not announced), error table wording, one status line after each turn
     - _Requirements: 8.14, 9.4, 11.1-11.6, 12.2-12.7, Q25_
-  - [ ] 8.7 Spike (K4): chrome-devtools-mcp with `--no-usage-statistics` drives Chrome on the store page: hold F 2 s, fake mic, read the accessibility tree and console. Record PASS/FAIL in .kiro/evidence; if PASS, enable it for the a11y-reviewer agent
+  - [x] 8.7 Spike (K4): browser automation drives Chrome on the store page: hold F, fake mic, read the accessibility tree and console. Record PASS/FAIL in .kiro/evidence; if PASS, enable it for the a11y-reviewer agent. DONE 2026-11-07 with Playwright instead of chrome-devtools-mcp (D60): scripts/e2e/store-browser.mjs PASS; @playwright/mcp added to a11y-reviewer
     - _Requirements: 12.1, 5.1_
 
 - [ ] 9. Chat room (from spike 03, after review)
@@ -113,16 +113,18 @@
   - [ ] 9.5 Room transcript: enable transcription, show the chat log (joins and leaves as text only), delete after 1 day; measure cost with mics off PARTIAL: live transcript lines and joins/leaves shown in the chat log (kept only in the page, never stored by us); cost with mics off not measured yet.
     - _Requirements: 10.9, 10.10, 15.7, Q6_
 
-- [ ] 10. Guided tour (very simple, live)
-  - [ ] 10.1 Part A: store assistant (ask for tomatoes, change a cart item); Part B: chat room (talk, invite others to the default room); Enter next, Escape skip, Replay button
+- [x] 10. Guided tour (very simple, live). DROPPED 2026-11-07 (user, D61); not built
+  - [x] 10.1 DROPPED. Part A: store assistant (ask for tomatoes, change a cart item); Part B: chat room (talk, invite others to the default room); Enter next, Escape skip, Replay button
     - _Requirements: 16.1-16.8, Q32-Q34_
 
 - [ ] 11. Deploy and verify costs
   - [x] 11.1 Deploy; put secrets in Secrets Store; run the synthetic-speech end-to-end test
     - _Requirements: 1.7, 6.5_
-  - [x] 11.2 Leave one store tab idle for 1 hour; read Durable Object duration from analytics; record in .kiro/evidence. DONE 2026-11-07: 65 min idle socket used 3.6 s active (0.46 GB-s). Open: one other object awake 15 min with 0 ms CPU, cause unknown
+  - [x] 11.2 Leave one store tab idle for 1 hour; read Durable Object duration from analytics; record in .kiro/evidence. DONE 2026-11-07: 65 min idle socket used 3.6 s active (0.46 GB-s). A cancelled socket upgrade kept another object awake 15 min; fixed with D59 and re-tested. Real Chrome 65 min run: scripts/e2e/idle-chrome.mjs
     - _Requirements: 15.5, D37, Q7_
-  - [ ] 11.3 User tests Chrome on Windows and VoiceOver on macOS
+  - [x] 11.4 Idle tabs: browser pause after 30 min without input, server backstop alarms (D62); private site (D63)
+    - _Requirements: 15.5, 15.9_
+  - [ ] 11.3 User tests Chrome on Windows and VoiceOver on macOS, using e2e-checklist.md (blocks A-G)
     - _Requirements: 5.11, 12.1, Q30_
 
 - [ ] 12. Final checkpoint: update PRD01, ADRs and .kiro/evidence; ask the user to review

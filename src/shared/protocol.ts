@@ -18,4 +18,4 @@ export type ServerMessage =
   /** Everything said during one F hold, sent back so the page submits it as one turn (hold mode, D36). */
   | { type: "vm_utterance"; text: string }
   | { type: "vm_turn"; heard: string; reply: string; model: string; shown: Product[] }
-  | { type: "vm_refused"; reason: "rate_limited" | "connection_expired" | "catalog_unavailable"; message: string };
+  | { type: "vm_refused"; reason: "rate_limited" | "connection_expired" | "idle" | "catalog_unavailable"; message: string };

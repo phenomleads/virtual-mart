@@ -84,7 +84,7 @@ function StoreView({ session, username }: { session: StoreSession; username: str
       )}
       <footer className="hint">
         Nutrition facts: Canadian Nutrient File 2015, Health Canada. Contains information licensed under the{" "}
-        <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>. Brands and prices are fictional.
+        <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>. Brands and prices are fictional to prevent trademark and copyright infringement, per the rules of the competition.
       </footer>
       <div className="store-grid">
         <div>

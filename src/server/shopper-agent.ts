@@ -1,8 +1,8 @@
 // ShopperAgent: one per username (D45). The store assistant voice pipeline (speech-to-text -> model ->
 // text-to-speech, agents/voice) plus this shopper's cart, allergies and conversation in its own SQLite.
 // Cost rules (D37): the only timers run while a call is open (the call already keeps the object awake)
-// and are all cleared when the call ends. Connection age is checked on use, not with a timer, so idle
-// sockets can hibernate.
+// and are all cleared when the call ends. Idle sockets hibernate. Idle and old connections are closed by
+// two one-shot alarms set when a tab connects (D62); an alarm wakes the object once and never reschedules.
 import { Agent, type Connection, type ConnectionContext } from "agents";
 import { withVoice, WorkersAIFluxSTT, WorkersAITTS, type VoiceTurnContext } from "agents/voice";
 import { cartItemCount, cartTotalCents } from "../shared/cart";
@@ -21,20 +21,26 @@ export const SERVER_CALL_CAP_MS = 150_000; // a little above the browser's 120 s
 export const CONNECTION_CAP_MS = 60 * 60 * 1000; // 1 hour per connection (Requirement 15)
 export const RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // cart, allergies, conversation kept 30 days (Q15)
 export const MAX_TURNS_PER_HOUR = 300; // Requirement 1.6
+export const IDLE_DISCONNECT_MS = 30 * 60 * 1000; // Requirement 15.9: no F, J or other use for 30 minutes
+// One minute after the browser's own 30-minute and 1-hour timers, so a working page always acts first.
+export const IDLE_CHECK_S = 31 * 60;
+export const HOUR_CHECK_S = 61 * 60;
 const RELEASE_GRACE_MS = 1500; // after F release, wait this long for the last words from speech-to-text
 const AFTER_LAST_PART_MS = 300; // after a final transcript arrives post-release, flush this soon
 const HOUR_MS = 60 * 60 * 1000;
 const APOLOGY = "Sorry, I'm having trouble right now. Your cart is unchanged. Please hold F and try again in a moment.";
+const IDLE_MESSAGE = "You were away for 30 minutes, so Virtual Mart paused. Press any key to come back.";
+const HOUR_MESSAGE = "You've been in the store for an hour, so Virtual Mart paused. Press any key to keep shopping.";
 const TOO_MANY = "That's a lot of questions for one hour. Please take a short break and try again.";
 
 export type RoomRecord = { participantId: string | null; hourStart: number; joins: number; capScheduleId: string | null };
-export type ShopperRecord = ShopperState & { lastSeenAt: number; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord };
+export type ShopperRecord = ShopperState & { lastSeenAt: number; lastActiveAt: number; idleCheckIds: string[]; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord };
 export const MAX_ROOM_JOINS_PER_HOUR = 60; // Requirement 1.6
 export const ROOM_SERVER_CAP_S = 20 * 60; // Requirement 14.5: server ends a room visit after 20 minutes
 type ConnState = { connectedAt: number; mode: "hold" | "flux" };
 type Hold = { holding: boolean; parts: string[] };
 
-const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, lastSeenAt: 0, usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: { participantId: null, hourStart: 0, joins: 0, capScheduleId: null } };
+const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: { participantId: null, hourStart: 0, joins: 0, capScheduleId: null } };
 const HISTORY_MESSAGES = 6; // enough for "add one" after a question; less means fewer stale answers copied
 // Code-written failure lines are kept out of the model's history: models copied them into later answers
 // (2026-11-06: after one apology, every reply started "I am sorry, I am having trouble").
@@ -70,15 +76,52 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   }
 
   override async onConnect(connection: Connection<ConnState>, _ctx: ConnectionContext): Promise<void> {
-    connection.setState({ connectedAt: Date.now(), mode: "hold" });
-    this.setState({ ...this.state, lastSeenAt: Date.now() });
+    const now = Date.now();
+    connection.setState({ connectedAt: now, mode: "hold" });
+    this.setState({ ...this.state, lastSeenAt: now, lastActiveAt: now });
     this.#send(connection, this.#stateMessage());
     await this.#reportTabs();
+    await this.#scheduleIdleChecks();
   }
 
   override async onClose(connection: Connection): Promise<void> {
     this.#endHold(connection.id);
     await this.#reportTabs(connection.id);
+    if (![...this.getConnections()].some((c) => c.id !== connection.id)) await this.#cancelIdleChecks();
+  }
+
+  /**
+   * Scheduled 31 and 61 minutes after a tab connects (Requirement 15.5, 15.9). Closes every connection when
+   * nobody used the store for 30 minutes, and any connection older than 1 hour. The browser does the same
+   * a minute earlier; this is the backstop for a page that did not. Never schedules again.
+   */
+  async closeIdleConnections(): Promise<void> {
+    const now = Date.now();
+    const idle = now - this.state.lastActiveAt >= IDLE_DISCONNECT_MS;
+    let closed = 0;
+    for (const c of this.getConnections<ConnState>()) {
+      const old = now - (c.state?.connectedAt ?? 0) > CONNECTION_CAP_MS;
+      if (!idle && !old) continue;
+      if (idle) this.#send(c, { type: "vm_refused", reason: "idle", message: IDLE_MESSAGE });
+      else this.#send(c, { type: "vm_refused", reason: "connection_expired", message: HOUR_MESSAGE });
+      c.close(idle ? 4002 : 4001, idle ? "idle" : "connection cap");
+      closed += 1;
+    }
+    if (closed) console.info(JSON.stringify({ event: "idle_close", closed, idle }));
+  }
+
+  async #scheduleIdleChecks(): Promise<void> {
+    await this.#cancelIdleChecks();
+    // cost-cap: two one-shot alarms per connect (IDLE_CHECK_S, HOUR_CHECK_S); closeIdleConnections never schedules
+    const idleCheck = await this.schedule(IDLE_CHECK_S, "closeIdleConnections");
+    // cost-cap: one-shot, HOUR_CHECK_S; replaced on the next connect, cancelled when the last tab closes
+    const hourCheck = await this.schedule(HOUR_CHECK_S, "closeIdleConnections");
+    this.setState({ ...this.state, idleCheckIds: [idleCheck.id, hourCheck.id] });
+  }
+
+  async #cancelIdleChecks(): Promise<void> {
+    await Promise.all((this.state.idleCheckIds ?? []).map((id) => this.cancelSchedule(id)));
+    if (this.state.idleCheckIds?.length) this.setState({ ...this.state, idleCheckIds: [] });
   }
 
   /** Open store tabs for this username (Requirement 1.6). The Worker asks before a tab connects. */
@@ -108,6 +151,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
         connection.setState({ connectedAt: connection.state?.connectedAt ?? Date.now(), mode: msg.data.mode });
         return;
       case "ptt_down":
+        this.setState({ ...this.state, lastActiveAt: Date.now() });
         this.#timers.clear(`flush:${connection.id}`);
         hold.holding = true;
         hold.parts = [];
@@ -236,7 +280,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     if (room.capScheduleId) await this.cancelSchedule(room.capScheduleId);
     // cost-cap: ROOM_SERVER_CAP_S (20 min), one-shot; endRoomVisit never schedules again
     const cap = await this.schedule(ROOM_SERVER_CAP_S, "endRoomVisit");
-    this.setState({ ...this.state, room: { ...room, joins: room.joins + 1, participantId, capScheduleId: cap.id } });
+    this.setState({ ...this.state, lastActiveAt: now, room: { ...room, joins: room.joins + 1, participantId, capScheduleId: cap.id } });
     return { ok: true, token };
   }
 
@@ -264,7 +308,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   #expired(connection: Connection<ConnState>): boolean {
     const at = connection.state?.connectedAt ?? 0;
     if (Date.now() - at <= CONNECTION_CAP_MS) return false;
-    this.#send(connection, { type: "vm_refused", reason: "connection_expired", message: "You've been connected for an hour. Reload the page to keep shopping." });
+    this.#send(connection, { type: "vm_refused", reason: "connection_expired", message: HOUR_MESSAGE });
     connection.close(4001, "connection cap");
     return true;
   }

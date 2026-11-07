@@ -1,9 +1,10 @@
 // PushToTalkController: the only owner of global key listeners (vm-voice-a11y VA-2). Feeds key events to
-// the pure state machine and runs its effects. Also caps one hold at MAX_HOLD_MS (Requirement 13.1, 14.1).
+// the pure state machine and runs its effects. Also caps one F hold at MAX_HOLD_MS and one J hold at MAX_ROOM_HOLD_MS (Requirement 13.1, 14.1).
 import { TimerRegistry } from "../../shared/timers";
 import { HOLD_ARM_MS, IDLE, pttStep, type PttEffect, type PttEvent, type PttKey, type PttState } from "./ptt-machine";
 
-export const MAX_HOLD_MS = 30_000;
+export const MAX_HOLD_MS = 30_000; // F: one request to the store assistant (D33)
+export const MAX_ROOM_HOLD_MS = 10 * 60 * 1000; // J: talking in the chat room (user, 2026-11-07, D64)
 
 export type PttHandlers = {
   onActivate: (key: PttKey) => void;
@@ -16,6 +17,8 @@ export type PttHandlers = {
    */
   onFirstInput?: () => void;
   needsFirstInput?: () => boolean;
+  /** Any key press or click: the shopper is still there (idle pause, Requirement 15.9). */
+  onActivity?: () => void;
 };
 
 const isTyping = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable);
@@ -31,7 +34,14 @@ export class PushToTalkController {
     const opts = { capture: true, signal: this.#abort.signal };
     window.addEventListener("keydown", (e) => this.#onKeyDown(e), opts);
     window.addEventListener("keyup", (e) => this.#feed({ type: "keyup", code: e.code }), opts);
-    window.addEventListener("pointerdown", () => this.#firstInput(), opts);
+    window.addEventListener(
+      "pointerdown",
+      () => {
+        this.#handlers.onActivity?.();
+        this.#firstInput();
+      },
+      opts,
+    );
     window.addEventListener("blur", () => this.#feed({ type: "cancel", reason: "blur" }), { signal: this.#abort.signal });
     document.addEventListener("visibilitychange", () => document.hidden && this.#feed({ type: "cancel", reason: "hidden" }), { signal: this.#abort.signal });
   }
@@ -59,6 +69,7 @@ export class PushToTalkController {
   }
 
   #onKeyDown(e: KeyboardEvent): void {
+    this.#handlers.onActivity?.();
     // Modifier keys alone (screen reader commands) do not count as the first input.
     if (!["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(e.key) && !e.repeat && this.#firstInput()) {
       if (e.code === "KeyF" || e.code === "KeyJ") e.preventDefault();
@@ -90,7 +101,8 @@ export class PushToTalkController {
         this.#timers.clear("arm");
         return;
       case "activate":
-        this.#timers.once("hold-cap", MAX_HOLD_MS, () => this.#feed({ type: "cancel", reason: "cap" }));
+        // cost-cap: MAX_HOLD_MS (F) or MAX_ROOM_HOLD_MS (J), one-shot; cleared on release
+        this.#timers.once("hold-cap", effect.key === "J" ? MAX_ROOM_HOLD_MS : MAX_HOLD_MS, () => this.#feed({ type: "cancel", reason: "cap" }));
         this.#handlers.onActivate(effect.key);
         return;
       case "release":

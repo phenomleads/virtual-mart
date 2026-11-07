@@ -4,7 +4,11 @@
   "main": "src/server/index.ts",
   // Newest date supported by the runtime bundled with @cloudflare/vite-plugin 1.67.0 (workerd 1.20261101).
   "compatibility_date": "2026-11-01",
-  "compatibility_flags": ["nodejs_compat"],
+  // durable_object_io_tasks_do_not_prevent_eviction: opts out of the 2026-10-01 default where every pending
+  // I/O task keeps a Durable Object in memory (and billed) for up to 15 minutes after its client is gone
+  // (compatibility-flags/durable-object-io-tasks-prevent-eviction.md). Spike 2026-11-07: a store socket
+  // cancelled while opening kept ShopperAgent awake 15 min with 0 ms CPU (.kiro/evidence README, D37).
+  "compatibility_flags": ["nodejs_compat", "durable_object_io_tasks_do_not_prevent_eviction"],
   // AI always runs remotely, also in local dev and tests; stated explicitly so it is never a surprise.
   "ai": { "binding": "AI", "remote": true },
   // Allow-list of secrets the Worker may read. Empty for now: .env.local holds tooling credentials

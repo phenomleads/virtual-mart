@@ -23,7 +23,9 @@ Rules for every Durable Object we write:
 1. No loops: no self-rescheduling alarms, no `setInterval`, no uncapped retries.
 2. Timers are one-shot `setTimeout`, cleared in `onCallEnd` (spike 02b: `#callTimers`, `#ptt` flush timers).
 3. Anything that keeps the object awake is capped. The voice mixin calls `keepAlive()` per call (agents/dist/voice/index.js), which runs an alarm heartbeat every 30 s (`keepAliveIntervalMs`, agents src) and is released on call end; our 150 s server cap (`forceEndCall`) bounds it.
-4. WebSockets must hibernate when idle. Verified 2026-11-07 (task 11.2): one store socket left open and silent for 65 min used 3.6 s active / 0.46 GB-s, all at connect and close. Open: one other ShopperAgent object stayed awake 15 min with 0 ms CPU (evidence README, 2026-11-07).
+4. WebSockets must hibernate when idle. Verified 2026-11-07 (task 11.2): one store socket left open and silent for 65 min used 3.6 s active / 0.46 GB-s, all at connect and close. A second object stayed awake 15 min with 0 ms CPU: a socket upgrade cancelled by the browser, kept in memory by the 2026-10-01 default that pending I/O prevents eviction for up to 15 min. Reproduced, then fixed with the compatibility flag `durable_object_io_tasks_do_not_prevent_eviction` (rule 6).
+6. Compatibility flag `durable_object_io_tasks_do_not_prevent_eviction` stays on (PRD01 D59). Without it, any pending I/O (timer, `waitUntil`, RPC, cancelled request) keeps an object billed for up to 15 min after the shopper is gone. Trade-off: work still pending when no client is connected can be cut off; ShopperAgent has no such work (calls end with the socket; the 20-minute room cap is an alarm, which wakes the object by itself). Before changing compatibility_date, re-read the compatibility flags list for new keep-awake defaults.
+7. Idle tabs (PRD01 D62): the browser pauses after 30 min without input; the server backstop is two one-shot alarms per connect (31 and 61 min) that close idle or 1-hour-old sockets. Each alarm wakes the object once (well under a second), is cancelled when the last tab closes and never reschedules (cost rule COST-2).
 5. After each deploy, check `durableObjectsPeriodicGroups` (duration, activeTime) in the GraphQL analytics API and record it.
 Evidence 2026-11-05 (all spike testing, account-wide, hourly): 09:00 1,979 requests / 46.0 GB-s / 359 s active; 10:00 1,984 / 30.2 GB-s / 236 s; 11:00 571 / 7.3 GB-s / 56 s. 400,000 GB-s are included each month on the paid plan, so a full day of testing used about 0.02% of it.
 
@@ -85,7 +87,7 @@ TTS dominates. Open: whether Flux bills for audio sent or for the whole open ses
 | Flux billing basis (audio sent vs session): with silence frames both are the same, so it no longer changes the design; cost bounded by D33 | CLOSED |
 | Spike 02b store assistant voice | DONE (user confirmed working, 11-05) |
 | RealtimeKit room spike (spike 03) | DONE, PASS on two laptops |
-| Idle WebSocket hibernation check (D37) | DONE for a socket client (3.6 s active in 65 min); one unexplained 15 min awake object still OPEN |
+| Idle WebSocket hibernation check (D37) | DONE: socket client 3.6 s active in 65 min; cancelled-upgrade 15 min awake object reproduced and fixed (D59); real Chrome 65 min run in evidence |
 | AWS Nova Sonic / Omni accuracy + cost check | PENDING (after MVP) |
 
 ## Update 2026-11-05 (spec decisions, PRD01 D45-D47)

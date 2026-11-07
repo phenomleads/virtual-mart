@@ -43,7 +43,7 @@ function LoginPage() {
       <p>A grocery store you can shop by voice. Sign in to start.</p>
       <form onSubmit={(e) => void onSubmit(e)} noValidate aria-describedby={error ? errorId : undefined}>
         <p>
-          <label htmlFor="username">Your name for the store (at least {USERNAME_MIN} letters or numbers)</label>
+          <label htmlFor="username">Your name for the store: at least {USERNAME_MIN} English letters or numbers, with no spaces, dashes, underscores or other symbols</label>
           <input id="username" name="username" autoComplete="username" required minLength={USERNAME_MIN} maxLength={32} />
         </p>
         <p>
