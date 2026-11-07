@@ -30,7 +30,7 @@ export function allergyList(allergens: readonly Allergen[]): string {
 }
 
 export const ALLERGY_QUESTION =
-  "Before we shop: do you have any food allergies? For example milk, wheat, peanuts, tree nuts, eggs or soy. Say none if you have none.";
+  "Before we shop: do you have any food allergies? For example milk, eggs, peanuts, tree nuts, wheat, soy, sesame, fish or shellfish. Say none if you have none.";
 
 export function questionFor(p: Pending, catalog: Catalog, allergies: readonly Allergen[]): string {
   switch (p.kind) {

@@ -6,7 +6,7 @@
 import { Agent, type Connection, type ConnectionContext } from "agents";
 import { withVoice, WorkersAIFluxSTT, WorkersAITTS, type VoiceTurnContext } from "agents/voice";
 import { cartItemCount, cartTotalCents } from "../shared/cart";
-import type { Catalog, Product } from "../shared/catalog";
+import { ALLERGENS, normalizeAllergens, type Catalog, type Product } from "../shared/catalog";
 import { ALLERGY_QUESTION, cartStatusLine, questionFor, resolveAnswer, type ShopperState } from "../shared/conversation";
 import { ClientMessage, type CartView, type ServerMessage } from "../shared/protocol";
 import { rewriteForSpeech } from "../shared/speech-rewriter";
@@ -62,6 +62,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     } else if (Object.keys(EMPTY).some((k) => !(k in this.state))) {
       this.setState({ ...EMPTY, ...this.state }); // state saved before a field was added
     }
+    // Allergy lists saved with the phase 1 names ("peanut", "egg") use Health Canada names now (D77).
+    const saved = this.state.allergies;
+    if (saved && saved.some((a) => !(ALLERGENS as readonly string[]).includes(a))) this.setState({ ...this.state, allergies: normalizeAllergens(saved) });
     try {
       this.#catalog = await loadCatalog(this.env.DB);
     } catch (err) {

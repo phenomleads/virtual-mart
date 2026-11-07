@@ -40,10 +40,10 @@ describe("conversation examples", () => {
   });
   it("allergies are saved only after the shopper confirms (17.2, 17.6)", () => {
     const asked: ShopperState = { cart: [], allergies: null, pending: { kind: "allergy_question", unclear: 0 } };
-    const named = resolveAnswer(asked, { kind: "allergies", allergens: ["peanut"] }, TEST_CATALOG);
+    const named = resolveAnswer(asked, { kind: "allergies", allergens: ["peanuts"] }, TEST_CATALOG);
     expect(named.state.allergies).toBeNull();
     const saved = resolveAnswer(named.state, { kind: "yes" }, TEST_CATALOG);
-    expect(saved.state.allergies).toEqual(["peanut"]);
+    expect(saved.state.allergies).toEqual(["peanuts"]);
   });
 });
 

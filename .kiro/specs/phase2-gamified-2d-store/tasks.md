@@ -2,10 +2,10 @@
 
 Each task cites the requirements it covers. Test online, not on localhost (user). After every deploy: check-live, then the post-deploy duration check. Keep PRD01, ADRs, specs and .kiro/evidence in sync in the same step.
 
-- [ ] 1. Checks before building (design "Risks")
-  - [ ] 1.1 Confirm the current Health Canada priority food allergen list and its wording from Health Canada's own page; record the source and date in .kiro/evidence; fix the list in design.md if it differs
+- [x] 1. Checks before building (design "Risks")
+  - [x] 1.1 Confirm the current Health Canada priority food allergen list and its wording from Health Canada's own page; record the source and date in .kiro/evidence; fix the list in design.md if it differs
     - _Requirements: 5.1, 5.2_
-  - [ ] 1.2 Confirm in ext-docs that the RealtimeKit Core SDK can broadcast a message to everyone in the meeting (name, payload size, rate limits); record the result; if not possible, propose an alternative to the user
+  - [x] 1.2 Confirm in ext-docs that the RealtimeKit Core SDK can broadcast a message to everyone in the meeting (name, payload size, rate limits); record the result; if not possible, propose an alternative to the user
     - _Requirements: 9.3_
 
 - [ ] 2. Pricing module
@@ -15,15 +15,15 @@ Each task cites the requirements it covers. Test online, not on localhost (user)
     - _Requirements: 6.2, 9.2, 8.2_
 
 - [ ] 3. Catalog and coupons in D1
-  - [ ] 3.1 Product list of about 50 items in 8 categories with fictional brands, sizes, prices, keywords, Health Canada allergens with source; keep the 10 phase 1 ids; review the list with the user before writing SQL
+  - [x] 3.1 (first 10 products, catalog-v1.md, approved by the user 2026-11-07; about 50 later) Product list of about 50 items in 8 categories with fictional brands, sizes, prices, keywords, Health Canada allergens with source; keep the 10 phase 1 ids; review the list with the user before writing SQL
     - _Requirements: 5.1-5.4, 10.3_
-  - [ ] 3.2 Migration 0004: new product columns, coupons table (fixed 2027 expiry dates), new products; CNF nutrition for the new products (scripts/cnf)
+  - [x] 3.2 (10 products; written and tested, not yet applied to the live database) Migration 0004: new product columns, coupons table (fixed 2027 expiry dates), new products; CNF nutrition for the new products (scripts/cnf)
     - _Requirements: 6.1, 10.3_
-  - [ ] 3.3 Allergen type and data migration: Health Canada names; map saved allergy lists (egg to eggs, peanut to peanuts, wheat to wheat and triticale); update the allergy question and classify schema; eval re-run online
+  - [x] 3.3 (live eval 10/10 after deploy 075c1403) Allergen type and data migration: Health Canada names; map saved allergy lists (egg to eggs, peanut to peanuts, wheat to wheat and triticale); update the allergy question and classify schema; eval re-run online
     - _Requirements: 5.1, 4.5_
 
 - [ ] 4. Product pictures
-  - [ ] 4.1 `scripts/art/gen-products.mjs`: FLUX.1 schnell per product, no text, resized to 512 px with sips, into public/products/; manifest with model, prompt, date and licence
+  - [x] 4.1 `scripts/art/gen-products.mjs`: FLUX.1 schnell per product, no text, resized to 512 px with sips, into public/products/; manifest with model, prompt, date and licence
     - _Requirements: 10.1, 10.2, 10.4_
   - [ ] 4.2 Generate all pictures; user reviews them; regenerate rejects; evidence row with count and cost
     - _Requirements: 10.1, 10.2_

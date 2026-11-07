@@ -61,6 +61,10 @@ Supported platform (unchanged): desktop Chrome on Windows or macOS; VoiceOver (m
 3. THE Store assistant tab SHALL show the conversation, what is heard right now, and the request stage (phase 1 Pipeline_Display).
 4. THE Block party tab SHALL show the people in the room by name only, with no faces or photos (D78), and the chat log (phase 1 Requirement 10).
 5. THE Talk_Panel SHALL show "Hold F to talk to the store assistant" and "Hold J to talk in the block party" at all times.
+6. THE Talk_Panel SHALL have two press-to-talk buttons, "Talk to the store assistant" (gold microphone) and "Talk at the block party" (blue microphone), for shoppers who click or tap instead of holding a key (user, 2026-11-07). The first press starts talking exactly like holding the key; the second press stops and sends, exactly like releasing it. Each is a toggle button (`aria-pressed`) and works with the mouse, Enter and Space.
+7. WHILE a press-to-talk button is on, THE button SHALL show "Listening. Press again to send." in text and the same limits SHALL apply as for a key hold (store assistant 30 seconds, block party 10 minutes); at the limit it turns off and sends.
+8. WHEN the shopper switches tabs (or presses the other channel's button) while a channel is on, THE Talk_Panel SHALL turn the first channel off as if its key were released (what was said so far is sent), then show the other tab; a button press then starts the other channel (user, 2026-11-07).
+9. WHILE F is held, J SHALL do nothing, and the other way round (phase 1 rule: the key held first wins); holding F or J SHALL switch to its tab automatically (3.2).
 
 ### Requirement 4: Product_Panel and Product_Cards (D72, D80)
 
@@ -73,8 +77,9 @@ Supported platform (unchanged): desktop Chrome on Windows or macOS; VoiceOver (m
 3. EACH Product_Card SHALL show a Product_Picture with empty alt text (the text already describes the product).
 4. EACH Product_Card SHALL have an "Add to cart" button that works with Tab and Enter.
 5. WHEN a product contains an allergen the shopper told the store assistant about, THE Product_Card SHALL say so first, in words ("Warning: contains milk, which you are allergic to").
-6. THE Product_Panel SHALL show at most 6 Product_Cards at once, say how many exist ("6 of 9 shown") and offer a way to see the rest (P2-Q4).
+6. THE Product_Panel SHALL show at most 6 Product_Cards at once (the first catalog has 10 products; about 50 later, P2-Q11), say how many exist ("6 of 9 shown") and offer a way to see the rest (P2-Q4).
 7. THE store assistant SHALL still speak at most 3 products per reply (phase 1 Q24); the Product_Panel MAY show more.
+8. THE Product_Panel SHALL have a search box labeled "Search products" with a Search button, so a shopper can search without talking (user, 2026-11-07). Typed searches use the same catalog search in code (no model call) and fill the same Product_Cards; F and J typed in the box are letters, not holds (phase 1 Requirement 5.4).
 
 ### Requirement 5: Allergen labels from standard lists only (D77)
 
@@ -174,6 +179,10 @@ Supported platform (unchanged): desktop Chrome on Windows or macOS; VoiceOver (m
 | P2-Q4 | About 50 products; 6 Product_Cards at a time with "6 of N shown" and a way to see the rest |
 | P2-Q5 | $10.00 delivery fee split equally; at most 10 members; open 30 minutes after it starts; if a member leaves before it closes, the fee is shared again among the rest; any shopper may join (agent's proposal, not objected to) |
 | P2-Q6 | Confirmation plus a "Your orders" list kept 30 days |
+| P2-Q8 | UI mock review: keep 6 cards; dark slate and gold theme because of its contrast; add a search box in the middle pane |
+| P2-Q9 | Press-to-talk buttons for both channels, next to the F and J keys (user) |
+| P2-Q10 | Switching tabs turns off the channel that was on (sent as if released); holding F or J switches tabs automatically; the block party is heard only while J is held or its button is on (user) |
+| P2-Q11 | Catalog: start with 10 products, add more later (user); review list in catalog-v1.md |
 | P2-Q7 | The chat room is now the Block party (user: "Block party for now"); American English everywhere (D83) |
 
 Motivation for the Block party (user, 2026-11-07): it is for friends and neighbors. Shoppers invite their neighbors so they can share one delivery and split the fee. The store gains too: more deliveries go out together at the same time of day, and the store may choose to waive or reduce separate delivery fees for each person. Later (not phase 2): check addresses to work out distance and the real cost of a shared delivery.

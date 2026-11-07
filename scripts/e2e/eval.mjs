@@ -58,7 +58,7 @@ const pendingAnswer = async () => {
 
 // Allergy profile first (Requirement 17): peanut only.
 await pendingAnswer();
-if (!state || state.allergies === null || !state.allergies.includes("peanut")) {
+if (!state || state.allergies === null || !state.allergies.includes("peanuts")) {
   await say("hello");
   await say("I'm allergic to peanuts");
   await say("yes");

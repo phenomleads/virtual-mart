@@ -89,7 +89,7 @@ Dates are compared as `YYYY-MM-DD` strings in America/Toronto time.
 New migration `0004_catalog_phase2.sql`:
 
 - `products`: about 50 rows (categories: produce, dairy, bakery, pantry, canned, frozen, drinks, snacks). New columns: `category`, `size_text` ("450 g"), `image` (file name), `allergen_source` ("recipe: fictional; list: Health Canada priority allergens").
-- `allergens` column holds only Health Canada priority allergen names: eggs, milk, mustard, peanuts, crustaceans and molluscs, fish, sesame, soy, sulfites, tree nuts, wheat and triticale, plus "gluten sources" where a product has barley, oats or rye. Task 1 checks this list against the current Health Canada page before any data is written; shown in American spelling ("sulfites", D83) with the source named.
+- `allergens` column holds only Health Canada names. Priority food allergens (checked 2026-11-07, canada.ca "A priority food allergen" and the allergen labelling Q&A): peanuts, tree nuts, sesame seeds, milk, eggs, fish, crustaceans and molluscs, soy, wheat or triticale, mustard. Labels must also declare gluten sources (barley, oats, rye, triticale, wheat) and added sulfites, so those two are stored too. Shown in American spelling ("sulfites", D83) with the source named.
 - `coupons`: `product_id`, `amount_cents`, `expires_on` (fixed dates in 2027, past the end of judging). The old `products.coupon_cents` column is no longer read.
 - Nutrition from the Canadian Nutrient File, as in phase 1 (`scripts/cnf/build-nutrition-sql.py` gets the new product list).
 
@@ -172,7 +172,7 @@ Orders live in the ShopperAgent's SQLite and follow the phase 1 30-day rule (del
 
 ## Risks and checks before building
 
-- `broadcastMessage` in the RealtimeKit Core SDK: confirm in ext-docs before task 7.
+- `broadcastMessage`: confirmed (realtimekit/collaboration/message-broadcast.mdx: `participants.broadcastMessage(type, payload, target?)`; limit 5 calls a second, platform/limits.mdx).
 - Health Canada priority allergen list: confirm the current list and wording before writing data (task 1).
 - Text at 1366x768 after scaling: check with the a11y-reviewer and Lighthouse on the smallest laptop size.
 - FLUX.1 schnell sometimes ignores "no text": every picture is checked by eye; retries are cheap.

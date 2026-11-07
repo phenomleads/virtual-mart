@@ -1,9 +1,19 @@
 // Catalog types and pure search/description helpers. Data lives in D1 (migrations/), loaded by the server.
 import { formatDollars } from "./money";
 
-/** Allergens we track (design: catalog chosen for allergen variety, D48). */
-export const ALLERGENS = ["milk", "wheat", "peanut", "tree nuts", "egg", "soy"] as const;
+/**
+ * Allergens we track: Health Canada's priority food allergens, plus gluten sources and added sulfites, which
+ * Canadian labels must also declare (canada.ca, checked 2026-11-07; PRD01 D77). American spelling (D83).
+ * "wheat" stands for Health Canada's "wheat or triticale".
+ */
+export const ALLERGENS = ["peanuts", "tree nuts", "sesame", "milk", "eggs", "fish", "crustaceans and molluscs", "soy", "wheat", "mustard", "gluten sources", "sulfites"] as const;
 export type Allergen = (typeof ALLERGENS)[number];
+/** Names saved before 2026-11-07 (phase 1 list) and what they mean now. */
+export const OLD_ALLERGEN_NAMES: Readonly<Record<string, Allergen>> = { peanut: "peanuts", egg: "eggs" };
+export function normalizeAllergens(saved: readonly string[]): Allergen[] {
+  const out = saved.map((a) => OLD_ALLERGEN_NAMES[a] ?? a).filter((a): a is Allergen => (ALLERGENS as readonly string[]).includes(a));
+  return [...new Set(out)];
+}
 
 export type Product = {
   id: string;
@@ -12,7 +22,12 @@ export type Product = {
   priceCents: number;
   unit: string; // how the price is quoted: "per lb", "each", "per pint"
   unitPrice: string; // shelf-label unit price, e.g. "$0.70 per 100 g"
-  couponCents: number; // 0 = no coupon
+  couponCents: number; // coupon that applies today; 0 = none or expired (coupons table, D73)
+  couponExpiresOn: string | null; // YYYY-MM-DD, the last day the coupon applies
+  shortName: string; // name without the brand, for product cards ("Roma Tomatoes")
+  category: string;
+  sizeText: string; // "340 g", "4 L", "12 eggs", "per pound"
+  image: string | null; // file in public/products/
   allergens: readonly Allergen[];
   warnings: readonly string[]; // label warnings, e.g. "high in sugar"
   keywords: readonly string[];

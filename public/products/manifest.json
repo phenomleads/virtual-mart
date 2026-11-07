@@ -1,0 +1,72 @@
+{
+  "tomato-roma.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "three ripe red Roma tomatoes, elongated plum-shaped tomatoes, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-07T14:34:39.442Z"
+  },
+  "tomato-cherry.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a small open cardboard punnet heaped with shiny red cherry tomatoes, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-07T14:34:42.375Z"
+  },
+  "milk-2.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a plain white plastic 4 liter milk jug with a blue cap and a blank label, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-07T14:34:45.059Z"
+  },
+  "cheddar-old.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a large wedge of orange aged cheddar cheese filling the frame, on a wooden board, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-07T14:36:58.293Z"
+  },
+  "eggs-large.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "an open gray cardboard carton of twelve large brown eggs, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-07T14:34:50.542Z"
+  },
+  "bread-whole-wheat.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "three slices of whole wheat toast bread stacked, seen from the side, brown crust, speckled brown crumb, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-07T14:41:37.438Z"
+  },
+  "peanut-butter.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a large open clear glass jar full of smooth creamy peanut butter, plain glass with nothing printed, a few shelled peanuts in front, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-07T14:41:40.157Z"
+  },
+  "granola-honey-almond.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a small bowl of honey almond granola clusters with whole almonds, a blank kraft paper pouch behind it, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-07T14:34:59.208Z"
+  },
+  "tofu-firm.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a white block of firm tofu with a few cubes cut, on a plain round white plate, clean surface, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-07T14:36:52.648Z"
+  },
+  "rice-beverage.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a plain white 1.89 liter carton of rice drink with a blank label, a glass of white drink beside it, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-07T14:35:04.771Z"
+  }
+}
