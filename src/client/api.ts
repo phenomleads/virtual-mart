@@ -18,6 +18,7 @@ export const api = {
   logout: () => call<object>("/api/logout", { method: "POST" }),
   session: () => call<{ username: string }>("/api/session"),
   catalog: () => call<{ products: Product[] }>("/api/catalog"),
+  storeAdmit: () => call<object>("/api/store/admit"),
   roomToken: () => call<{ token: string }>("/api/room/token", { method: "POST" }),
   roomLeave: () => call<object>("/api/room/leave", { method: "POST" }),
 };

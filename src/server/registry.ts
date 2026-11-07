@@ -8,6 +8,9 @@ export const MAX_FAILED_LOGINS = 10;
 export const LOCK_WINDOW_MS = 15 * 60 * 1000;
 export const MAX_ROOM_PEOPLE = 10;
 export const ROOM_RESERVATION_MS = 30_000;
+export const MAX_TABS_PER_USERNAME = 2;
+export const MAX_TABS_TOTAL = 20;
+export const TAB_ROW_TTL_MS = 2 * 60 * 60 * 1000;
 
 export type SignInResult = { ok: true; isNew: boolean } | { ok: false; reason: "locked" | "wrong_password" | "store_full" };
 
@@ -18,6 +21,7 @@ export class Registry extends DurableObject<Env> {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS failed_logins (ip TEXT NOT NULL, at INTEGER NOT NULL)`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS ip_locks (ip TEXT PRIMARY KEY, until INTEGER NOT NULL)`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS room_reservations (username TEXT PRIMARY KEY, until INTEGER NOT NULL)`);
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS tabs (username TEXT PRIMARY KEY, count INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
   }
 
   /**
@@ -32,6 +36,21 @@ export class Registry extends DurableObject<Env> {
     if (live + others >= MAX_ROOM_PEOPLE) return { ok: false, reason: "room_full" };
     sql.exec(`INSERT OR REPLACE INTO room_reservations (username, until) VALUES (?, ?)`, username, now + ROOM_RESERVATION_MS);
     return { ok: true };
+  }
+
+  /**
+   * Open store tabs per username (Requirement 1.6), reported by each ShopperAgent when a tab connects or
+   * closes. Rows older than TAB_ROW_TTL_MS are ignored, so a crashed tab cannot block the store forever
+   * (connections end after 1 hour anyway).
+   */
+  reportTabs(username: string, count: number, now: number): void {
+    const sql = this.ctx.storage.sql;
+    if (count <= 0) sql.exec(`DELETE FROM tabs WHERE username = ?`, username);
+    else sql.exec(`INSERT OR REPLACE INTO tabs (username, count, updated_at) VALUES (?, ?, ?)`, username, count, now);
+  }
+
+  totalTabs(now: number): number {
+    return this.ctx.storage.sql.exec<{ n: number | null }>(`SELECT SUM(count) AS n FROM tabs WHERE updated_at > ?`, now - TAB_ROW_TTL_MS).one().n ?? 0;
   }
 
   releaseRoomSlot(username: string): void {

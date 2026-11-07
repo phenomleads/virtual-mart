@@ -8,6 +8,7 @@ import { VoiceClient } from "agents/voice/client";
 import type { Product } from "../../shared/catalog";
 import type { CartView, ServerMessage } from "../../shared/protocol";
 import { TimerRegistry } from "../../shared/timers";
+import { api } from "../api";
 import { PushToTalkInput } from "../audio/push-to-talk-input";
 import { PushToTalkController } from "../push-to-talk/push-to-talk";
 import type { PttKey } from "../push-to-talk/ptt-machine";
@@ -20,6 +21,7 @@ export const AFTER_RELEASE_MS = 15_000; // released, but no reply came back
 export const AFTER_REPLY_MS = 20_000; // reply finished and no new F hold
 export const MAX_CALL_MS = 120_000; // one call, whatever happens
 export const CONNECTION_MAX_MS = 60 * 60 * 1000; // reload needed after an hour (server enforces it too)
+const MAX_FAILED_CONNECTS = 5;
 
 /** Spoken and shown when the store opens (user, 2026-11-06). */
 export const OPENING_MESSAGE = "To speak to the store assistant, press and hold F. Remember to release the F key when you're done speaking. To talk with other shoppers in the chat room, press and hold J.";
@@ -62,6 +64,8 @@ export class StoreSession {
   readonly announcer = new Announcer();
   readonly room = new RoomController({ onLeftByCap: (m) => this.#problem(m), onProblem: (m) => this.#problem(m) });
   #roomHolding = false;
+  /** Connection attempts that closed before opening; the SDK retries by itself, we stop it at the cap. */
+  #failedConnects = 0;
   #snap: StoreSnapshot = INITIAL;
   readonly #listeners = new Set<() => void>();
   readonly #timers = new TimerRegistry();
@@ -262,10 +266,21 @@ export class StoreSession {
   }
 
   // ---- Page lifecycle (Requirement 13.5: close when hidden or asleep) ------------------------------
+  /** Asks the server first (tab limits, Requirement 1.6), so a refusal is explained instead of retried. */
   #connect(): void {
-    this.#connectedAt = Date.now();
     this.#setStage("connecting");
-    this.#client.connect();
+    void api.storeAdmit().then((admit) => {
+      if (!this.#open) return;
+      if (!admit.ok) {
+        this.#setStage("offline");
+        this.#problem(admit.message);
+        return;
+      }
+      this.#connectedAt = Date.now();
+      this.#failedConnects = 0;
+      this.#client.connect();
+      return;
+    });
   }
 
   #onVisibility = (): void => {
@@ -285,8 +300,18 @@ export class StoreSession {
   // ---- SDK events ---------------------------------------------------------------------------------
   #wire(): void {
     const c = this.#client;
+    c.addEventListener("connectiondiagnostic", (d) => {
+      if (d.type !== "close" || this.#snap.connected) return;
+      this.#failedConnects += 1;
+      if (this.#failedConnects < MAX_FAILED_CONNECTS) return;
+      // cost: no endless reconnects (D37); the shopper reloads when ready
+      c.disconnect();
+      this.#setStage("offline");
+      this.#problem("Can't connect to the store right now. Please reload the page in a minute.");
+    });
     c.addEventListener("connectionchange", (connected) => {
       this.#update({ connected });
+      if (connected) this.#failedConnects = 0;
       if (!connected) {
         this.#inCall = false;
         this.#setStage(document.hidden ? "offline" : "connecting");

@@ -42,23 +42,23 @@
 
 - [x] 3. Checkpoint: all pure-logic tests pass; ask the user if questions arise
 
-- [ ] 4. Catalog in D1
-  - [ ] 4.1 Choose 10 products covering dairy, gluten, peanut, tree nuts, egg, soy; take nutrition from the Canadian Nutrient File; record each CNF food code and the licence PARTIAL 2026-11-06: 10 fictional products covering all six allergens are in D1; CNF food codes and nutrition not added yet.
+- [x] 4. Catalog in D1
+  - [x] 4.1 Choose 10 products covering dairy, gluten, peanut, tree nuts, egg, soy; take nutrition from the Canadian Nutrient File; record each CNF food code and the licence DONE 2026-11-07: CNF 2015 FoodIDs and nutrition per 100 g (migration 0002); oat beverage replaced by rice beverage (no CNF entry).
     - _Requirements: 9.1, 9.2, 9.9, Q13_
   - [x] 4.2 D1 schema migration and seed; GET /api/catalog; search function (keyword match, swappable later)
     - _Requirements: 9.4, 9.6, Q9_
-  - [ ] 4.3 Attribution line on the store page (OGL-Canada)
+  - [x] 4.3 Attribution line on the store page (OGL-Canada)
     - _Requirements: 9.3_
 
-- [ ] 5. Login and Registry
-  - [ ] 5.1 Registry Durable Object: usernames (max 10), tabs (2 per username, 20 total), failed logins per IP (10 in 15 min) PARTIAL: usernames and failed logins done; the 2-tabs-per-username and 20-tab limits are not enforced yet.
+- [x] 5. Login and Registry
+  - [x] 5.1 Registry Durable Object: usernames (max 10), tabs (2 per username, 20 total), failed logins per IP (10 in 15 min) DONE 2026-11-07: tab limits enforced before connect and at the socket upgrade.
     - _Requirements: 1.2, 1.6, 1.9_
   - [x] 5.2 POST /api/login and /api/logout; signed 30-day cookie (HMAC key from Secrets Store); username rule (7+ letters or digits). First add the Secrets Store binding. The store id must never be written in the repo (user, 2026-11-06): read it from `.env.local` and add the binding in vite.config.ts through the Vite plugin's `config` option (programmatic configuration, ext-docs .../vite-plugin/reference/api.mdx). The API token needs "Account Secrets Store Edit" first (access-control.mdx: Edit is required to bind). Test-only secret in vitest.config.ts
     - _Requirements: 1.1, 1.3, 1.7, Q15_
-  - [ ] 5.3 Property test: Property 9 (sessions isolated)
+  - [x] 5.3 Property test: Property 9 (sessions isolated)
     - _Requirements: 1.5_
 
-- [ ] 6. ShopperAgent Durable Object (from spike 02b server.ts, after review)
+- [x] 6. ShopperAgent Durable Object (from spike 02b server.ts, after review)
   - [x] 6.1 withVoice agent per username; SQLite tables (cart_line, allergy, profile, pending, usage); 30-day cleanup on wake
     - _Requirements: 1.4, 1.8, Q15_
   - [x] 6.2 Request_Collector (collect while F held, flush 1.5 s after release); flux mode kept behind a flag
@@ -67,7 +67,7 @@
     - _Requirements: 7.1-7.6, 8.13, Q28_
   - [x] 6.4 Tools: search_catalog, read_cart, propose_cart_change, propose_choice; ambiguity guard; empty-reply guard; never more than 3 products spoken, then ask to hear more
     - _Requirements: 8.1-8.3, 9.5, 9.7, 9.8, Q24_
-  - [ ] 6.5 Property test: Property 3 (no invented products) over mocked model outputs
+  - [x] 6.5 Property test: Property 3 (no invented products) over mocked model outputs
     - _Requirements: 9.7_
 
   - [x] 6.6 Confirmation: model classifies the answer (yes, no, option N, unclear); code applies via Cart_Reducer; cancel after 2 unclear; yes after a product list becomes options
@@ -78,10 +78,10 @@
     - _Requirements: 7.7, 7.11_
   - [x] 6.9 Server caps: 150 s per call (forceEndCall), 1 hour per connection; turn counter per hour; all timers cleared on end
     - _Requirements: 13.6, 13.7, 15.2-15.5, 1.6_
-  - [ ] 6.10 Extend the spike 02 model eval with allergy and confirmation cases; target 30/30 before deploy
+  - [x] 6.10 Extend the spike 02 model eval with allergy and confirmation cases; target 30/30 before deploy
     - _Requirements: D12, D16_
 
-- [ ] 7. Checkpoint: ShopperAgent tests and eval pass; ask the user if questions arise
+- [x] 7. Checkpoint: ShopperAgent tests and eval pass; ask the user if questions arise
 
 - [ ] 8. Browser: login, setup and store page
   - [x] 8.1 Login page (site password, username rule, plain errors)

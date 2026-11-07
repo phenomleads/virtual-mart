@@ -8,6 +8,7 @@ import { normalizeUsername } from "../shared/username";
 import { loadProducts } from "./catalog-repo";
 import { passwordMatches } from "./password";
 import { liveParticipants, roomConfig } from "./realtime";
+import { MAX_TABS_PER_USERNAME, MAX_TABS_TOTAL } from "./registry";
 import { endSession, readSession, startSession } from "./session";
 
 export { Registry } from "./registry";
@@ -91,18 +92,37 @@ app.post("/api/room/leave", async (c) => {
   return c.json({ ok: true });
 });
 
+/** Whether one more store tab may open for this username (Requirement 1.6: 2 per username, 20 in all). */
+async function admitTab(env: Env, username: string): Promise<string | null> {
+  const [own, total] = await Promise.all([env.ShopperAgent.getByName(username).connectionCount(), env.Registry.getByName("main").totalTabs(Date.now())]);
+  if (own >= MAX_TABS_PER_USERNAME) return "Virtual Mart is already open in two tabs with your name. Close one of them, then reload this page.";
+  if (total >= MAX_TABS_TOTAL) return "Virtual Mart is busy: 20 tabs are open. Please try again in a few minutes.";
+  return null;
+}
+
+// Asked by the store page before it connects, so it can explain a refusal instead of retrying.
+app.get("/api/store/admit", async (c) => {
+  const refusal = await admitTab(c.env, c.get("username"));
+  return refusal ? c.json({ ok: false, message: refusal }, 429) : c.json({ ok: true });
+});
+
 // The shopper may only open their own ShopperAgent: the instance name in the URL must be their username.
-async function authorizeAgent(c: AppContext, route: { className: string; name: string }): Promise<Response | undefined> {
+// New WebSocket connections are also checked against the tab limits (backstop for the page's own check).
+async function authorizeAgent(c: AppContext, request: Request, route: { className: string; name: string }): Promise<Response | undefined> {
   const username = await readSession(c);
   if (!username) return new Response("Please sign in.", { status: 401 });
   if (route.className !== "ShopperAgent" || route.name !== username) return new Response("Forbidden", { status: 403 });
+  if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+    const refusal = await admitTab(c.env, username);
+    if (refusal) return new Response(refusal, { status: 429 });
+  }
   return undefined;
 }
 
 app.all("/agents/*", async (c) => {
   const response = await routeAgentRequest(c.req.raw, c.env, {
-    onBeforeConnect: (_req, route) => authorizeAgent(c, route),
-    onBeforeRequest: (_req, route) => authorizeAgent(c, route),
+    onBeforeConnect: (req, route) => authorizeAgent(c, req, route),
+    onBeforeRequest: (req, route) => authorizeAgent(c, req, route),
   });
   return response ?? c.text("Not found", 404);
 });

@@ -1,6 +1,6 @@
 // Store page parts. Plain regions, no live regions (the StatusAnnouncer speaks); every state is shown
 // in text and shape as well as colour (Requirement 12.3).
-import type { Product } from "../../shared/catalog";
+import { nutritionLine, type Product } from "../../shared/catalog";
 import { formatDollars } from "../../shared/money";
 import type { CartView } from "../../shared/protocol";
 import type { RoomSnapshot } from "../room/room-controller";
@@ -59,6 +59,7 @@ export function ProductList({ products }: { products: Product[] }) {
             {p.warnings.map((w) => (
               <span key={w} className="tag">Label: {w}</span>
             ))}
+            {p.nutrition && <span>Nutrition {nutritionLine(p.nutrition)} (Canadian Nutrient File)</span>}
           </li>
         ))}
       </ul>

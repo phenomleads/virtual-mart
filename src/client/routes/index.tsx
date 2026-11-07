@@ -82,6 +82,10 @@ function StoreView({ session, username }: { session: StoreSession; username: str
           <strong>Waiting for your answer:</strong> {snap.question}
         </p>
       )}
+      <footer className="hint">
+        Nutrition facts: Canadian Nutrient File 2015, Health Canada. Contains information licensed under the{" "}
+        <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>. Brands and prices are fictional.
+      </footer>
       <div className="store-grid">
         <div>
           <PipelineDisplay stage={snap.stage} connected={snap.connected} level={snap.level} interim={snap.interim} />

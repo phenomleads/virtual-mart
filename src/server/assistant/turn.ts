@@ -3,7 +3,7 @@
 import { generateText, hasToolCall, stepCountIs, tool, type LanguageModel } from "ai";
 import { z } from "zod";
 import { cartStatusLine, questionFor, type Pending, type ShopperState } from "../../shared/conversation";
-import { ALLERGENS, ambiguousCandidates, describeProduct, searchCatalog, type Catalog, type Product } from "../../shared/catalog";
+import { ALLERGENS, ambiguousCandidates, describeForModel, describeProduct, searchCatalog, type Catalog, type Product } from "../../shared/catalog";
 import { cartTotalCents } from "../../shared/cart";
 import { formatDollars } from "../../shared/money";
 
@@ -18,6 +18,7 @@ Rules:
 - Only talk about products from the product list below or from search_catalog. Never invent products, prices, coupons or label facts. If nothing matches, say Virtual Mart does not carry it.
 - For each product you mention: name, price and unit, any coupon, and any allergen or label warning. Mention at most ${MAX_SPOKEN_PRODUCTS} products, then ask if they want to hear more.
 - If a product contains one of the shopper's saved allergies, say that warning first.
+- When the shopper asks about sugar, salt, sodium, calories, fat or protein, say the number from the product's Nutrition data, per 100 grams. Never answer with only "high" or "low".
 - You cannot change the cart, and you must never say that you added, removed or changed anything. When the shopper asks to add, remove or change the amount of a product, including short requests like "add one", "add it" or "yes, add that" about the product just discussed, call propose_cart_change in this turn with that product's id. Never ask "shall I add it?" or "does that look right?" yourself: the tool asks the shopper for you.
 - If the shopper asks to add a kind of product and more than one product matches, call propose_choice with the matching ids. Never pick one for them.
 - If the shopper wants to change their saved allergies, call propose_allergy_change.
@@ -30,6 +31,21 @@ function cartText(state: ShopperState, catalog: Catalog): string {
 }
 
 const CLAIM = /\b(?:i(?:'ve| have)?|i'll|we(?:'ve| have)?)\s+(?:just\s+)?(?:added|removed|put|placed|updated|changed|taken)\b|\b(?:has|have)\s+been\s+(?:added|removed|updated)\b|\bis\s+now\s+in\s+your\s+cart\b|\badded\s+(?:it|them|that|one|\w+)\s+to\s+your\s+cart\b/i;
+
+/** True when the shopper asks to put something in the cart ("add tomatoes", "I'd like some milk"). */
+export function isAddRequest(text: string): boolean {
+  return /\b(add|put|buy|get me|i(?:'d| would) like|i want|i need)\b/i.test(text);
+}
+
+const NUMBER_WORDS: Record<string, number> = { one: 1, a: 1, an: 1, two: 2, couple: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
+/** Amount named in an add request ("add two tomatoes" -> 2); 1 when none is named; at most 20. */
+export function quantityIn(text: string): number {
+  const digits = text.match(/\b(\d{1,2})\b/);
+  if (digits) return Math.min(20, Math.max(1, Number(digits[1])));
+  const word = text.toLowerCase().match(/\b(one|two|couple|three|four|five|six|seven|eight|nine|ten)\b/);
+  return word ? (NUMBER_WORDS[word[1] ?? "one"] ?? 1) : 1;
+}
 
 /** True when text tells the shopper their cart changed. Only code-written replies may say that. */
 export function claimsCartChange(text: string): boolean {
@@ -58,7 +74,7 @@ export async function modelTurn(model: LanguageModel, signal: AbortSignal, text:
 Shopper's saved allergies: ${allergies.length ? allergies.join(", ") : "none"}.
 Current cart (Requirement 7.6): ${cartText(state, catalog)}.
 Products matching the shopper's words:
-${pre.length ? pre.map((p) => `- id ${p.id}: ${describeProduct(p, allergies)}`).join("\n") : "- none"}
+${pre.length ? pre.map((p) => `- id ${p.id}: ${describeForModel(p, allergies)}`).join("\n") : "- none"}
 Products discussed in the last turn (for requests like "add one" or "add it"):
 ${recent.length ? recent.map((p) => `- id ${p.id}: ${p.name}`).join("\n") : "- none"}`,
     messages: [...history, { role: "user", content: text }],
@@ -71,7 +87,7 @@ ${recent.length ? recent.map((p) => `- id ${p.id}: ${p.name}`).join("\n") : "- n
           toolCalls.push("search_catalog");
           const found = searchCatalog(catalog, query);
           for (const p of found) shown.set(p.id, p);
-          return found.length ? found.map((p) => ({ id: p.id, description: describeProduct(p, allergies) })) : { result: "No products found. Virtual Mart does not carry this." };
+          return found.length ? found.map((p) => ({ id: p.id, description: describeForModel(p, allergies) })) : { result: "No products found. Virtual Mart does not carry this." };
         },
       }),
       read_cart: tool({
@@ -131,6 +147,23 @@ ${recent.length ? recent.map((p) => `- id ${p.id}: ${p.name}`).join("\n") : "- n
     },
   });
 
+  // Choice guard (ADR002): the shopper asked to add something that matches several products, and the model
+  // listed them in its own words instead of calling propose_choice (eval 2026-11-06). Code makes the
+  // proposal, so "option two" or "no" has something to act on.
+  // Same for one matching product: a model once wrote "Add to cart? Say yes or no." itself, so the
+  // shopper's yes had nothing to confirm. Only code writes that question.
+  if (!codeReply && isAddRequest(text) && pre[0]) {
+    const quantity = quantityIn(text);
+    const options = ambiguousCandidates(catalog, text, pre[0].id);
+    if (options) {
+      console.warn(JSON.stringify({ event: "choice_guard", text: text.slice(0, 120) }));
+      for (const p of options) shown.set(p.id, p);
+      propose({ kind: "choice", productIds: options.slice(0, MAX_SPOKEN_PRODUCTS).map((p) => p.id), quantity, unclear: 0 });
+    } else if (pre.length === 1) {
+      console.warn(JSON.stringify({ event: "proposal_guard", text: text.slice(0, 120) }));
+      propose({ kind: "cart_change", change: { action: "add", productId: pre[0].id, quantity }, unclear: 0 });
+    }
+  }
   // Claim guard (ADR002): the model may not say the cart changed; only code changes it, after a yes.
   // Seen 2026-11-06: "I have added one Lakeview Old Cheddar Cheese to your cart" with an empty cart.
   const modelText = result.text.trim();

@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { claimsCartChange } from "./turn";
+import { claimsCartChange, isAddRequest, quantityIn } from "./turn";
+
+describe("add request parsing", () => {
+  it.each([
+    ["add two tomatoes", 2],
+    ["add one carton of milk", 1],
+    ["I'd like 3 loaves of bread", 3],
+    ["add some milk", 1],
+    ["add 40 eggs", 20],
+  ])("%s -> %i", (text, n) => {
+    expect(isAddRequest(text)).toBe(true);
+    expect(quantityIn(text)).toBe(n);
+  });
+  it("questions are not add requests", () => {
+    expect(isAddRequest("do you have tomatoes")).toBe(false);
+  });
+});
 
 describe("claim guard (ADR002)", () => {
   it.each([

@@ -12,6 +12,12 @@ describe("catalog in D1 (Requirement 9.1)", () => {
     expect([...covered].toSorted()).toEqual([...ALLERGENS].toSorted());
     for (const p of products) expect(Number.isInteger(p.priceCents) && p.priceCents > 0).toBe(true);
   });
+
+  it("links every product to a Canadian Nutrient File entry with energy and sodium (Requirement 9.2)", async () => {
+    const products = await loadProducts(env.DB);
+    const missing = products.filter((p) => !p.nutrition || !/^\d+$/.test(p.nutrition.cnfFoodCode) || !(Number(p.nutrition.energyKcal) > 0) || p.nutrition.sodiumMg === null);
+    expect(missing.map((p) => p.id)).toEqual([]);
+  });
 });
 
 describe("Registry (Requirement 1.2, 1.9)", () => {

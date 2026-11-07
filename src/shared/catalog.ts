@@ -16,7 +16,34 @@ export type Product = {
   allergens: readonly Allergen[];
   warnings: readonly string[]; // label warnings, e.g. "high in sugar"
   keywords: readonly string[];
+  /** Canadian Nutrient File 2015 values per 100 g (Requirement 9.2); null until a CNF entry is linked. */
+  nutrition: Nutrition | null;
 };
+
+export type Nutrition = {
+  cnfFoodCode: string;
+  cnfDescription: string;
+  energyKcal: number | null;
+  proteinG: number | null;
+  fatG: number | null;
+  carbohydrateG: number | null;
+  sugarsG: number | null;
+  fibreG: number | null;
+  sodiumMg: number | null;
+};
+
+/** Short nutrition line for screens and the model, e.g. "per 100 g: 436 calories, 15 g sugars, 37 mg sodium". */
+export function nutritionLine(n: Nutrition | null): string | null {
+  if (!n) return null;
+  const parts = [
+    n.energyKcal === null ? null : `${Math.round(n.energyKcal)} calories`,
+    n.sugarsG === null ? null : `${n.sugarsG} g sugars`,
+    n.fatG === null ? null : `${n.fatG} g fat`,
+    n.proteinG === null ? null : `${n.proteinG} g protein`,
+    n.sodiumMg === null ? null : `${Math.round(n.sodiumMg)} mg sodium`,
+  ].filter((p): p is string => p !== null);
+  return parts.length ? `per 100 g: ${parts.join(", ")}` : null;
+}
 
 export type Catalog = ReadonlyMap<string, Product>;
 
@@ -55,4 +82,10 @@ export function describeProduct(p: Product, savedAllergies: readonly Allergen[])
   const coupon = p.couponCents > 0 ? `, coupon ${formatDollars(p.couponCents)} off` : "";
   const label = [...p.allergens.filter((a) => !hits.includes(a)).map((a) => `contains ${a}`), ...p.warnings];
   return `${warning}${p.name}, ${formatDollars(p.priceCents)} ${p.unit}${coupon}${label.length ? `. Label: ${label.join(", ")}` : ""}`;
+}
+
+/** Description for the model only: adds nutrition so it can answer "how much sugar is in it?". */
+export function describeForModel(p: Product, savedAllergies: readonly Allergen[]): string {
+  const n = nutritionLine(p.nutrition);
+  return n ? `${describeProduct(p, savedAllergies)}. Nutrition ${n}` : describeProduct(p, savedAllergies);
 }

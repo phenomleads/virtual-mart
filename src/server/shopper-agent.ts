@@ -69,14 +69,26 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     return new WorkersAIFluxSTT(this.env.AI, { keyterms });
   }
 
-  override onConnect(connection: Connection<ConnState>, _ctx: ConnectionContext): void {
+  override async onConnect(connection: Connection<ConnState>, _ctx: ConnectionContext): Promise<void> {
     connection.setState({ connectedAt: Date.now(), mode: "hold" });
     this.setState({ ...this.state, lastSeenAt: Date.now() });
     this.#send(connection, this.#stateMessage());
+    await this.#reportTabs();
   }
 
-  override onClose(connection: Connection): void {
+  override async onClose(connection: Connection): Promise<void> {
     this.#endHold(connection.id);
+    await this.#reportTabs(connection.id);
+  }
+
+  /** Open store tabs for this username (Requirement 1.6). The Worker asks before a tab connects. */
+  connectionCount(): number {
+    return [...this.getConnections()].length;
+  }
+
+  async #reportTabs(closingId?: string): Promise<void> {
+    const count = [...this.getConnections()].filter((c) => c.id !== closingId).length;
+    await this.env.Registry.getByName("main").reportTabs(this.name, count, Date.now());
   }
 
   override onMessage(connection: Connection<ConnState>, message: string | ArrayBuffer | ArrayBufferView): void {
