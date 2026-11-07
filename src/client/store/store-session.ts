@@ -5,12 +5,13 @@
 // Why VoiceClient and not the SDK's useVoiceAgent hook: the hook exposes only the last custom message, and
 // this page must handle every one (vm_utterance starts the turn; losing it loses the request).
 import { VoiceClient } from "agents/voice/client";
-import type { Product } from "../../shared/catalog";
+import { couponProducts, searchCatalog, toCatalog, type Allergen, type Catalog, type Product } from "../../shared/catalog";
 import type { CartView, ServerMessage } from "../../shared/protocol";
 import { TimerRegistry } from "../../shared/timers";
+import { formatDollars } from "../../shared/money";
 import { api } from "../api";
 import { PushToTalkInput } from "../audio/push-to-talk-input";
-import { PushToTalkController } from "../push-to-talk/push-to-talk";
+import { MAX_HOLD_MS, MAX_ROOM_HOLD_MS, PushToTalkController } from "../push-to-talk/push-to-talk";
 import type { PttKey } from "../push-to-talk/ptt-machine";
 import { say } from "../speech";
 import { RoomController } from "../room/room-controller";
@@ -47,6 +48,9 @@ export const STAGE_TEXT: Record<Stage, string> = {
 };
 
 export type ConversationLine = { role: "shopper" | "assistant"; text: string };
+export type Tab = "assistant" | "room";
+/** What the Product_Panel shows: a typed search, the store assistant's last answer, or the coupons. */
+export type Results = { kind: "all" | "search" | "assistant" | "coupons"; title: string; products: Product[] };
 export type StoreSnapshot = {
   stage: Stage;
   connected: boolean;
@@ -59,9 +63,15 @@ export type StoreSnapshot = {
   level: number;
   error: string | null;
   lastModel: string | null;
+  tab: Tab;
+  /** The mic button that is on, or null (Requirement 3.6). */
+  buttonTalk: PttKey | null;
+  results: Results;
+  allergies: readonly Allergen[];
+  couponCount: number;
 };
 
-const INITIAL: StoreSnapshot = { stage: "connecting", connected: false, started: false, cart: null, question: null, products: [], conversation: [], interim: "", level: 0, error: null, lastModel: null };
+const INITIAL: StoreSnapshot = { stage: "connecting", connected: false, started: false, cart: null, question: null, products: [], conversation: [], interim: "", level: 0, error: null, lastModel: null, tab: "assistant", buttonTalk: null, results: { kind: "all", title: "All products", products: [] }, allergies: [], couponCount: 0 };
 const MAX_CONVERSATION_LINES = 40;
 
 export class StoreSession {
@@ -84,6 +94,9 @@ export class StoreSession {
   #open = false;
   /** Disconnected because of the idle or hour limit; the next key press or click reconnects. */
   #paused = false;
+  #catalog: Catalog | null = null;
+  /** The click that came with a first key press or click (which only opened the store) is ignored. */
+  #ignoreClicksUntil = 0;
 
   /** No side effects here (React may construct twice); open() connects and starts listening. */
   constructor(username: string, mode: "hold" | "flux", onMicLost: () => void) {
@@ -104,19 +117,24 @@ export class StoreSession {
     if (this.#open) return;
     this.#open = true;
     this.#keys = new PushToTalkController({
-      onActivate: (key) => void this.#onHold(key),
+      onActivate: (key) => this.#onKeyHold(key),
       onRelease: (key, reason) => this.#onRelease(key, reason),
       onEnter: () => void this.start(),
       // After a reload Chrome blocks speech until one gesture: the first key or click opens the store and
       // plays the opening message (user, 2026-11-06).
       // While paused, the first key or click only reconnects (it does not start a request).
       needsFirstInput: () => this.#paused || (!this.#snap.started && this.#snap.connected),
-      onFirstInput: () => (this.#paused ? this.#resume() : void this.start()),
+      onFirstInput: () => {
+        this.#ignoreClicksUntil = performance.now() + 800;
+        if (this.#paused) this.#resume();
+        else void this.start();
+      },
       onActivity: () => this.#touch(),
     });
     document.addEventListener("visibilitychange", this.#onVisibility);
     window.addEventListener("pagehide", this.#onPageHide);
     this.#connect();
+    void this.#loadCatalog();
   }
 
   /** Ends any call and stops listening. open() may run again afterwards (React StrictMode does this). */
@@ -147,6 +165,122 @@ export class StoreSession {
       this.#update({ started: false });
       this.#setStage("press-start");
     }
+  }
+
+  // ---- Phase 2: tabs, mic buttons, search, cart buttons -----------------------------------------
+  /** Switching tabs turns off the channel that was on, as if released (Requirement 3.8, PRD01 D86). */
+  selectTab(tab: Tab): void {
+    if (tab === this.#snap.tab) return;
+    this.#stopChannel(tab === "room" ? "F" : "J");
+    this.#update({ tab });
+  }
+
+  /** Mic buttons: the first press starts talking, the second stops and sends (Requirement 3.6, 3.7). */
+  toggleTalk(key: PttKey): void {
+    if (performance.now() < this.#ignoreClicksUntil) return;
+    if (!this.#snap.started) {
+      void this.start();
+      return;
+    }
+    if (this.#snap.buttonTalk === key) {
+      this.#stopChannel(key);
+      return;
+    }
+    this.#stopChannel(key === "F" ? "J" : "F");
+    this.#update({ tab: key === "F" ? "assistant" : "room", buttonTalk: key });
+    // cost-cap: MAX_HOLD_MS (F) or MAX_ROOM_HOLD_MS (J), one-shot; cleared when the channel stops
+    this.#timers.once("button-cap", key === "J" ? MAX_ROOM_HOLD_MS : MAX_HOLD_MS, () => this.#stopChannel(key, "cap"));
+    void this.#onHold(key);
+    if (key === "F" ? !this.#holding : !this.#roomHolding) this.#clearButton(); // refused (not connected, paused)
+  }
+
+  /** Typed search (Requirement 4.8): the same catalog search in code as the store assistant, no model call. */
+  search(query: string): void {
+    const q = query.trim();
+    const catalog = this.#catalog;
+    if (!catalog) {
+      this.announcer.say("The store shelves are still loading. Try again in a moment.");
+      return;
+    }
+    if (!q) {
+      this.#update({ results: { kind: "all", title: "All products", products: [...catalog.values()] } });
+      this.announcer.say(`Showing all ${catalog.size} products.`);
+      return;
+    }
+    const found = searchCatalog(catalog, q);
+    this.#update({ results: { kind: "search", title: `Results for "${q}"`, products: found } });
+    this.announcer.say(found.length ? `${found.length} product${found.length === 1 ? "" : "s"} found for ${q}.` : `No products found for ${q}.`);
+  }
+
+  showCoupons(): void {
+    const deals = this.#catalog ? couponProducts(this.#catalog) : [];
+    this.#update({ results: { kind: "coupons", title: "Coupons today", products: deals } });
+    this.announcer.say(`${deals.length} products have a coupon today.`);
+  }
+
+  /** Cart buttons change the cart at once; the server answers with one status line (Requirement 7.3). */
+  setQuantity(productId: string, quantity: number): void {
+    if (!this.#client.connected) {
+      this.#problem("The store is still connecting. Wait a moment and try again.");
+      return;
+    }
+    this.#client.sendJSON({ type: "cart_set", productId, quantity: Math.max(0, Math.min(20, quantity)) });
+  }
+
+  addOne(productId: string): void {
+    const now = this.#snap.cart?.lines.find((l) => l.productId === productId)?.quantity ?? 0;
+    if (now >= 20) {
+      this.announcer.say("That's the most you can have of one product: 20.");
+      return;
+    }
+    this.setQuantity(productId, now + 1);
+  }
+
+  readCartAloud(): void {
+    if (this.#holding || this.#roomHolding) return;
+    const cart = this.#snap.cart;
+    if (!cart || cart.lines.length === 0) {
+      void say("Your cart is empty.");
+      return;
+    }
+    const lines = cart.lines.map((l) => `${l.quantity} ${l.shortName}`).join(", ");
+    const saved = cart.savingsCents > 0 ? ` Coupons save you ${formatDollars(cart.savingsCents)}.` : "";
+    void say(`You have ${lines}.${saved} ${cart.statusLine}`);
+  }
+
+  async #loadCatalog(): Promise<void> {
+    const res = await api.catalog();
+    if (!res.ok || !this.#open) return;
+    this.#catalog = toCatalog(res.products);
+    if (this.#snap.results.kind === "all") this.#update({ results: { kind: "all", title: "All products", products: res.products } });
+    this.#update({ couponCount: couponProducts(this.#catalog).length });
+  }
+
+  /** A key press takes over: it ends a mic button left on, and shows its own tab. */
+  #onKeyHold(key: PttKey): void {
+    const button = this.#snap.buttonTalk;
+    if (button === key) {
+      this.#clearButton(); // the key release now ends this channel
+      return;
+    }
+    if (button) this.#stopChannel(button);
+    this.#update({ tab: key === "F" ? "assistant" : "room" });
+    void this.#onHold(key);
+  }
+
+  /** Ends one channel as if its key were released, whether a key or a mic button turned it on. */
+  #stopChannel(key: PttKey, reason = "release"): void {
+    if (this.#snap.buttonTalk === key) {
+      this.#clearButton();
+      this.#onRelease(key, reason);
+      return;
+    }
+    if (this.#keys?.activeKey === key) this.#keys.cancel("blur");
+  }
+
+  #clearButton(): void {
+    this.#timers.clear("button-cap");
+    if (this.#snap.buttonTalk) this.#update({ buttonTalk: null });
   }
 
   // ---- F hold -------------------------------------------------------------------------------------
@@ -207,6 +341,7 @@ export class StoreSession {
   }
 
   #onRoomRelease(reason: string): void {
+    if (this.#snap.buttonTalk === "J") this.#clearButton();
     if (!this.#roomHolding) return;
     this.#roomHolding = false;
     this.room.release();
@@ -263,6 +398,7 @@ export class StoreSession {
     this.#timers.clear("after-release");
     this.#timers.clear("after-reply");
     this.#input.talking = false;
+    if (this.#snap.buttonTalk === "F") this.#clearButton();
     if (this.#holding) {
       this.#holding = false;
       this.#keys?.cancel("cap");
@@ -304,6 +440,7 @@ export class StoreSession {
     this.#paused = true;
     this.#timers.clear("idle");
     this.#endCall();
+    this.#clearButton();
     this.#roomHolding = false;
     void this.room.leave();
     this.#client.disconnect(); // no automatic reconnect while paused
@@ -323,6 +460,7 @@ export class StoreSession {
     if (this.#paused) return; // already disconnected; the next key press or click reconnects
     if (document.hidden) {
       this.#endCall();
+      this.#clearButton();
       this.#roomHolding = false;
       void this.room.leave(); // no one listens in a hidden tab; rejoin with J (cost, D37)
       this.#client.disconnect();
@@ -403,12 +541,16 @@ export class StoreSession {
         }
         return;
       case "vm_state":
-        this.#update({ cart: msg.cart, question: msg.question });
+        this.#update({ cart: msg.cart, question: msg.question, allergies: msg.allergies ?? [] });
+        return;
+      case "vm_status":
+        this.announcer.say(msg.text);
         return;
       case "vm_turn": {
         this.#timers.clear("after-release");
         const conversation: ConversationLine[] = [...this.#snap.conversation, { role: "shopper", text: msg.heard }, { role: "assistant", text: msg.reply }];
-        this.#update({ conversation: conversation.slice(-MAX_CONVERSATION_LINES), products: msg.shown.length ? msg.shown : this.#snap.products, lastModel: msg.model, interim: "" });
+        const results: Results = msg.shown.length ? { kind: "assistant", title: "Found by the store assistant", products: msg.shown } : this.#snap.results;
+        this.#update({ conversation: conversation.slice(-MAX_CONVERSATION_LINES), products: msg.shown.length ? msg.shown : this.#snap.products, results, lastModel: msg.model, interim: "" });
         return;
       }
       case "vm_refused":

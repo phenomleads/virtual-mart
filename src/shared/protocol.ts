@@ -7,15 +7,19 @@ export const ClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ptt_down") }),
   z.object({ type: z.literal("ptt_up") }),
   z.object({ type: z.literal("ptt_mode"), mode: z.enum(["hold", "flux"]) }),
+  /** Cart buttons (phase 2 Requirement 7): the click is the keyed confirmation; 0 removes the line. */
+  z.object({ type: z.literal("cart_set"), productId: z.string().min(1).max(64), quantity: z.number().int().min(0).max(20) }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
-export type CartLineView = { productId: string; name: string; quantity: number; priceCents: number; lineTotalCents: number };
-export type CartView = { lines: CartLineView[]; itemCount: number; totalCents: number; statusLine: string };
+export type CartLineView = { productId: string; name: string; shortName: string; brand: string; sizeText: string; unit: string; image: string | null; quantity: number; priceCents: number; unitPriceCents: number; savedCents: number; lineTotalCents: number };
+export type CartView = { lines: CartLineView[]; itemCount: number; subtotalCents: number; savingsCents: number; totalCents: number; statusLine: string };
 
 export type ServerMessage =
   | { type: "vm_state"; cart: CartView; allergies: Allergen[] | null; question: string | null }
   /** Everything said during one F hold, sent back so the page submits it as one turn (hold mode, D36). */
   | { type: "vm_utterance"; text: string }
   | { type: "vm_turn"; heard: string; reply: string; model: string; shown: Product[] }
+  /** One line for the screen reader after a cart button (phase 2 Requirement 7.3). */
+  | { type: "vm_status"; text: string }
   | { type: "vm_refused"; reason: "rate_limited" | "connection_expired" | "idle" | "catalog_unavailable"; message: string };

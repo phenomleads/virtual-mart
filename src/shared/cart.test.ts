@@ -29,7 +29,7 @@ describe("Cart_Reducer examples", () => {
     expect(applyCartChange([], { action: "add", productId: "caviar", quantity: 1 }, TEST_CATALOG)).toEqual({ ok: false, reason: "unknown_product" });
   });
   it("totals in whole cents", () => {
-    expect(cartTotalCents(run([{ action: "add", productId: "tomato-roma", quantity: 2 }, { action: "add", productId: "milk-2", quantity: 1 }]), TEST_CATALOG)).toBe(349 * 2 + 649);
+    expect(cartTotalCents(run([{ action: "add", productId: "tomato-roma", quantity: 2 }, { action: "add", productId: "milk-2", quantity: 1 }]), TEST_CATALOG)).toBe((349 - 50) * 2 + 649); // Roma has a 50-cent coupon
   });
 });
 

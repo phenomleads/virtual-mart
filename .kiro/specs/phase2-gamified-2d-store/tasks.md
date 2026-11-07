@@ -25,25 +25,25 @@ Each task cites the requirements it covers. Test online, not on localhost (user)
 - [ ] 4. Product pictures
   - [x] 4.1 `scripts/art/gen-products.mjs`: FLUX.1 schnell per product, no text, resized to 512 px with sips, into public/products/; manifest with model, prompt, date and licence
     - _Requirements: 10.1, 10.2, 10.4_
-  - [ ] 4.2 Generate all pictures; user reviews them; regenerate rejects; evidence row with count and cost
+  - [x] 4.2 (10 products) Generate all pictures; user reviews them; regenerate rejects; evidence row with count and cost
     - _Requirements: 10.1, 10.2_
 
-- [ ] 5. HTML mock for the user (before app code)
-  - [ ] 5.1 Static mock of the Stage with the three columns, real pictures and real data for "tomatoes"; shown as an artifact; user approves layout, sizes and colors
+- [x] 5. HTML mock for the user (before app code)
+  - [x] 5.1 Static mock of the Stage with the three columns, real pictures and real data for "tomatoes"; shown as an artifact; user approves layout, sizes and colors
     - _Requirements: 2, 3, 4, 7_
 
-- [ ] 6. Stage and three columns
-  - [ ] 6.1 `Stage.tsx`: 1920x1080 scaled with transform, letterbox color from tokens; property test for fit and 16:9 (Property 3)
+- [x] 6. Stage and three columns (deploy 629645f4, 2026-11-07; Go to checkout and Your orders come with task 7)
+  - [x] 6.1 `Stage.tsx`: 1920x1080 scaled with transform, letterbox color from tokens; property test for fit and 16:9 (Property 3)
     - _Requirements: 2.1-2.4_
-  - [ ] 6.2 Talk panel with ARIA tabs (Store assistant, Block party); F and J select their tab without announcing it; hints always shown
+  - [x] 6.2 Talk panel with ARIA tabs (Store assistant, Block party); F and J select their tab without announcing it; hints always shown
     - _Requirements: 3.1-3.5_
-  - [ ] 6.3 Product panel and Product card (reading order from design.md); 6 at a time, "6 of N shown", Show more; allergy warning first; Coupons button and Coupon list
+  - [x] 6.3 Product panel and Product card (reading order from design.md); 6 at a time, "6 of N shown", Show more; allergy warning first; Coupons button and Coupon list
     - _Requirements: 4.1-4.7, 6.3-6.5_
-  - [ ] 6.4 Store assistant: `list_coupons` tool, up to 12 products in `vm_turn.shown`, still 3 spoken
+  - [x] 6.4 Store assistant: `list_coupons` tool, up to 12 products in `vm_turn.shown`, still 3 spoken
     - _Requirements: 4.7, 6.4_
-  - [ ] 6.5 Cart panel with + / - / Remove, totals and savings, Read my cart aloud, Go to checkout, Your orders; `cart_set` message through the Cart_Reducer with one status line; property test (Property 4)
+  - [x] 6.5 Cart panel with + / - / Remove, totals and savings, Read my cart aloud, Go to checkout, Your orders; `cart_set` message through the Cart_Reducer with one status line; property test (Property 4)
     - _Requirements: 7.1-7.5_
-  - [ ] 6.6 New color pairs in tokens.css with contrast comments; motion only with prefers-reduced-motion: no-preference
+  - [x] 6.6 New color pairs in tokens.css with contrast comments; motion only with prefers-reduced-motion: no-preference
     - _Requirements: 1.3, 11.4_
 
 - [ ] 7. Checkout, orders and group delivery

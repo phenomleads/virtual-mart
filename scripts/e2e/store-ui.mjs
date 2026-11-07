@@ -1,0 +1,84 @@
+#!/usr/bin/env node
+// Phase 2 store screen, online smoke test in real Chrome (keyboard and mouse, fake microphone):
+// typed search, Add to cart, + and -, Coupons, the gold mic button (press, talk, press again), tab switch.
+// Speech is silenced in the test browser, so nothing plays out loud on this computer.
+// Usage: SITE_PASSWORD=... node scripts/e2e/store-ui.mjs <username> <request.wav>
+import { launchChrome, logger, openStore } from "./chrome-session.mjs";
+
+const [user, wav] = process.argv.slice(2);
+if (!user || !wav || !process.env.SITE_PASSWORD) {
+  console.error("Usage: SITE_PASSWORD=... node scripts/e2e/store-ui.mjs <username> <request.wav>");
+  process.exit(2);
+}
+const log = logger();
+const errors = [];
+const checks = [];
+const check = (name, ok) => {
+  checks.push([name, ok]);
+  log(`${ok ? "PASS" : "FAIL"} ${name}`);
+};
+const browser = await launchChrome(wav);
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.addInitScript(() => {
+    speechSynthesis.speak = () => {}; // silent test run
+  });
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  await openStore(page, user, process.env.SITE_PASSWORD, log);
+
+  const cartLines = page.locator(".cart-line");
+  // Start from an empty cart.
+  while ((await cartLines.count()) > 0) {
+    await cartLines.first().getByRole("button", { name: /^Remove / }).click();
+    await page.waitForTimeout(700);
+  }
+  const box = await page.locator(".stage").boundingBox();
+  check("stage keeps 16:9 when scaled", Math.abs(box.width / box.height - 16 / 9) < 0.01);
+  check("shows all products first", (await page.locator(".card").count()) === 6);
+
+  await page.getByLabel("Search products").fill("tomatoes");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("heading", { name: /Results for "tomatoes"/ }).waitFor();
+  check("typed search finds 2 tomatoes", (await page.locator(".card").count()) === 2);
+  check("Roma card shows its coupon and end date", (await page.locator(".card", { hasText: "Roma Tomatoes" }).innerText()).includes("ends January 31, 2027"));
+
+  await page.getByRole("button", { name: /^Add 1 Roma Tomatoes to cart/ }).click();
+  await cartLines.filter({ hasText: "Roma Tomatoes" }).waitFor({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Add one Roma Tomatoes" }).click();
+  await page.waitForFunction(() => document.querySelector(".cart-line .n")?.textContent?.includes("2"), null, { timeout: 10_000 });
+  const totals = await page.locator(".totals").innerText();
+  check("cart shows 2 Roma with coupon savings ($6.98 - $1.00 = $5.98)", totals.includes("$6.98") && totals.includes("$1.00") && totals.includes("$5.98"));
+  const status = await page.locator('[role="status"]').innerText();
+  check("one status line for the screen reader", /Roma Tomatoes: 2\. Your cart has 2 items/.test(status));
+  await page.getByRole("button", { name: "Remove one Roma Tomatoes" }).click();
+  await page.waitForFunction(() => document.querySelector(".cart-line .n")?.textContent?.includes("1"), null, { timeout: 10_000 });
+  check("minus button lowers the quantity", true);
+
+  await page.getByRole("button", { name: /Coupons \(\d+\)/ }).click();
+  await page.getByRole("heading", { name: /Coupons today/ }).waitFor();
+  check("Coupons button lists 6 products", (await page.locator(".card").count()) === 6);
+
+  // Gold mic button: press, the fake microphone says the request, press again to send.
+  const gold = page.getByRole("button", { name: "Talk to the store assistant" });
+  await gold.click();
+  await page.waitForFunction(() => document.querySelector('[aria-label="Talk to the store assistant"]')?.getAttribute("aria-pressed") === "true", null, { timeout: 10_000 });
+  await page.waitForTimeout(4_000);
+  await gold.click();
+  check("gold mic turns off after the second press", (await gold.getAttribute("aria-pressed")) === "false");
+  await page.locator(".talk-list li").nth(1).waitFor({ timeout: 45_000 });
+  check("store assistant answered the spoken request", (await page.locator(".talk-list").innerText()).includes("Store assistant"));
+
+  await page.getByRole("tab", { name: /Block party/ }).click();
+  check("Block party tab selected", (await page.getByRole("tab", { name: /Block party/ }).getAttribute("aria-selected")) === "true");
+  await page.keyboard.press("ArrowLeft");
+  check("arrow key returns to the store assistant tab", (await page.getByRole("tab", { name: /Store assistant/ }).getAttribute("aria-selected")) === "true");
+
+  check("no page errors", errors.length === 0);
+  for (const e of errors) log(`error: ${e.slice(0, 200)}`);
+} finally {
+  await browser.close();
+}
+const failed = checks.filter(([, ok]) => !ok).length;
+log(failed ? `${failed} FAILED` : `all ${checks.length} passed`);
+process.exit(failed ? 1 : 0);

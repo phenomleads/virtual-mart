@@ -1,6 +1,7 @@
 // Cart_Reducer: the only code that changes a cart (ADR002). Pure; money in whole cents.
 // Invariants (Property 2): one line per product, quantity 1-20, every product exists in the catalog.
 import type { Catalog } from "./catalog";
+import { unitPriceCents } from "./pricing";
 
 export const MAX_QUANTITY = 20;
 
@@ -26,7 +27,8 @@ export function applyCartChange(cart: Cart, change: CartChange, catalog: Catalog
 }
 
 export function cartTotalCents(cart: Cart, catalog: Catalog): number {
-  return cart.reduce((sum, l) => sum + (catalog.get(l.productId)?.priceCents ?? 0) * l.quantity, 0);
+  // What the shopper pays: coupon prices (phase 2 Requirement 6.2).
+  return cart.reduce((sum, l) => { const p = catalog.get(l.productId); return sum + (p ? unitPriceCents(p) : 0) * l.quantity; }, 0);
 }
 
 export function cartItemCount(cart: Cart): number {

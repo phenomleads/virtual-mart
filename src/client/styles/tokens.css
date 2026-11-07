@@ -24,4 +24,67 @@
   /* contrast: --on-accent on --accent */
   /* contrast: --problem on --surface */
   /* contrast: --problem on --surface-alt */
+
+  /* Store screen, dark theme (phase 2, PRD01 D84). Checked with the WCAG formula on the mock first. */
+  --d-frame: #07090c;
+  --d-bg: #12161d;
+  --d-panel: #1c232e;
+  --d-panel-2: #252e3b;
+  --d-card: #222a36;
+  --d-edge: #3a4555;
+  --d-text: #f3f5f8;
+  --d-muted: #c3cbd6;
+  --d-gold: #f2c14e;
+  --d-gold-edge: #ffe08a;
+  --d-on-gold: #1d1606;
+  --d-orange: #e08a1e;
+  --d-on-orange: #241400;
+  --d-green: #1c6b3c;
+  --d-green-edge: #5fd188;
+  --d-on-green: #ffffff;
+  --d-coupon-bg: #123a2a;
+  --d-coupon: #7ee2a8;
+  --d-warn-bg: #4a2a06;
+  --d-warn: #ffb547;
+  --d-warn-text: #ffd9a3;
+  --d-bubble: #f4ecda;
+  --d-on-bubble: #1b1a17;
+  --d-me: #2a3a52;
+  --d-step-now: #20406b;
+  --d-blue: #5aa9ff;
+  --d-mic-blue: #3d7fd1;
+  --d-mic-blue-edge: #a9d1ff;
+  --d-remove: #ffb3b3;
+  --d-input: #0f141b;
+  --d-input-edge: #8a96a8;
+  --d-focus: #ffd75e;
+  --d-glow: rgb(242 193 78 / 45%);
+
+  /* contrast: --d-text on --d-panel */
+  /* contrast: --d-text on --d-card */
+  /* contrast: --d-text on --d-panel-2 */
+  /* contrast: --d-text on --d-me */
+  /* contrast: --d-text on --d-input */
+  /* contrast: --d-muted on --d-panel */
+  /* contrast: --d-muted on --d-card */
+  /* contrast: --d-muted on --d-panel-2 */
+  /* contrast: --d-gold on --d-card */
+  /* contrast: --d-gold on --d-panel */
+  /* contrast: --d-on-gold on --d-gold */
+  /* contrast: --d-on-orange on --d-orange */
+  /* contrast: --d-on-green on --d-green */
+  /* contrast: --d-coupon on --d-coupon-bg */
+  /* contrast: --d-coupon on --d-panel-2 */
+  /* contrast: --d-coupon on --d-panel */
+  /* contrast: --d-warn on --d-warn-bg */
+  /* contrast: --d-warn-text on --d-warn-bg */
+  /* contrast: --d-on-bubble on --d-bubble */
+  /* contrast: --d-text on --d-step-now */
+  /* contrast: --d-remove on --d-panel-2 */
+  /* contrast: --d-focus on --d-panel ui */
+  /* contrast: --d-focus on --d-card ui */
+  /* contrast: --d-input-edge on --d-panel ui */
+  /* contrast: --d-gold-edge on --d-panel ui */
+  /* contrast: --d-mic-blue-edge on --d-panel ui */
+  /* contrast: --d-blue on --d-panel ui */
 }

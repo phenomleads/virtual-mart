@@ -50,12 +50,13 @@ export async function openStore(page, user, password, log) {
 
   // Coming from setup, the click there counts as a user action, so the store usually starts by itself;
   // Start shopping only shows when Chrome blocked the opening message.
-  await page.getByText(/Ready\. Hold F|Press any key to start shopping|Start shopping/).first().waitFor({ timeout: 30_000 });
+  // p and button only: the hidden screen-reader line (role="status") says the same words and is never visible.
+  await page.locator("p, button").filter({ hasText: /Ready\. Hold F|Press any key to start shopping|Start shopping/ }).first().waitFor({ timeout: 30_000 });
   const start = page.getByRole("button", { name: "Start shopping" });
   if (await start.isVisible()) {
     await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent === "Start shopping" && !b.disabled), null, { timeout: 30_000 });
     await start.click();
   }
-  await page.getByText("Ready. Hold F and talk to the store assistant.").first().waitFor({ timeout: 30_000 });
+  await page.locator("p", { hasText: "Ready. Hold F and talk to the store assistant." }).first().waitFor({ timeout: 30_000 });
   log("store ready");
 }

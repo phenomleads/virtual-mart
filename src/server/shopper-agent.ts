@@ -5,7 +5,8 @@
 // two one-shot alarms set when a tab connects (D62); an alarm wakes the object once and never reschedules.
 import { Agent, type Connection, type ConnectionContext } from "agents";
 import { withVoice, WorkersAIFluxSTT, WorkersAITTS, type VoiceTurnContext } from "agents/voice";
-import { cartItemCount, cartTotalCents } from "../shared/cart";
+import { applyCartChange, cartItemCount } from "../shared/cart";
+import { cartTotals, unitPriceCents } from "../shared/pricing";
 import { ALLERGENS, normalizeAllergens, type Catalog, type Product } from "../shared/catalog";
 import { ALLERGY_QUESTION, cartStatusLine, questionFor, resolveAnswer, type ShopperState } from "../shared/conversation";
 import { ClientMessage, type CartView, type ServerMessage } from "../shared/protocol";
@@ -164,6 +165,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
         hold.holding = false;
         this.#scheduleFlush(connection, RELEASE_GRACE_MS);
         return;
+      case "cart_set":
+        this.#cartSet(connection, msg.data.productId, msg.data.quantity);
+        return;
     }
   }
 
@@ -315,6 +319,21 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     await kick(await roomConfig(this.env), this.name);
   }
 
+  /** Cart buttons: change the cart at once through the Cart_Reducer, then one status line (Requirement 7.3). */
+  #cartSet(connection: Connection, productId: string, quantity: number): void {
+    const catalog = this.#catalog;
+    if (!catalog) return;
+    const current = this.state.cart.find((l) => l.productId === productId)?.quantity ?? 0;
+    if (quantity === current) return;
+    const result = quantity === 0 ? applyCartChange(this.state.cart, { action: "remove", productId, quantity: 1 }, catalog) : applyCartChange(this.state.cart, { action: "set_quantity", productId, quantity }, catalog);
+    if (!result.ok) return;
+    this.setState({ ...this.state, cart: result.cart, lastActiveAt: Date.now() });
+    this.#broadcast(this.#stateMessage());
+    const name = catalog.get(productId)?.shortName ?? "That item";
+    const what = quantity === 0 ? `${name} removed.` : `${name}: ${quantity}.`;
+    this.#send(connection, { type: "vm_status", text: `${what} ${cartStatusLine(result.cart, catalog)}` });
+  }
+
   #countTurn(): boolean {
     const now = Date.now();
     const usage = now - this.state.usage.hourStart >= HOUR_MS ? { hourStart: now, turns: 0 } : this.state.usage;
@@ -358,14 +377,11 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     const lines = this.state.cart.map((l) => {
       const p = catalog?.get(l.productId);
       const price = p?.priceCents ?? 0;
-      return { productId: l.productId, name: p?.name ?? l.productId, quantity: l.quantity, priceCents: price, lineTotalCents: price * l.quantity };
+      const unit = p ? unitPriceCents(p) : 0;
+      return { productId: l.productId, name: p?.name ?? l.productId, shortName: p?.shortName ?? l.productId, brand: p?.brand ?? "", sizeText: p?.sizeText ?? "", unit: p?.unit ?? "each", image: p?.image ?? null, quantity: l.quantity, priceCents: price, unitPriceCents: unit, savedCents: (price - unit) * l.quantity, lineTotalCents: unit * l.quantity };
     });
-    return {
-      lines,
-      itemCount: cartItemCount(this.state.cart),
-      totalCents: catalog ? cartTotalCents(this.state.cart, catalog) : 0,
-      statusLine: catalog ? cartStatusLine(this.state.cart, catalog) : "",
-    };
+    const totals = catalog ? cartTotals(this.state.cart, catalog) : { itemCount: cartItemCount(this.state.cart), subtotalCents: 0, savingsCents: 0, totalCents: 0 };
+    return { lines, ...totals, statusLine: catalog ? cartStatusLine(this.state.cart, catalog) : "" };
   }
 
   #stateMessage(): ServerMessage {

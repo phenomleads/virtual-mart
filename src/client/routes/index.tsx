@@ -5,8 +5,9 @@ import { api } from "../api";
 import { micPermission } from "../setup/mic-check";
 import { setupPass } from "../setup/setup-pass";
 import { StatusAnnouncer } from "../status/StatusAnnouncer";
-import { CartList, ChatRoomPanel, Conversation, PipelineDisplay, ProductList } from "../store/components";
-import { OPENING_MESSAGE, StoreSession } from "../store/store-session";
+import { CartPanel, ProductPanel, TalkPanel } from "../store/components";
+import { Stage } from "../store/stage";
+import { StoreSession } from "../store/store-session";
 import { usePageHeading } from "../use-page-heading";
 
 export const Route = createFileRoute("/")({
@@ -53,50 +54,26 @@ function StoreView({ session, username }: { session: StoreSession; username: str
   };
 
   return (
-    <>
+    <Stage>
       <StatusAnnouncer announcer={session.announcer} />
-      <header className="store-header">
-        <h1 ref={heading} tabIndex={-1}>Virtual Mart</h1>
-        <p>
+      <h1 ref={heading} tabIndex={-1} className="visually-hidden">
+        Virtual Mart
+      </h1>
+      <TalkPanel snap={snap} room={room} session={session} />
+      <ProductPanel snap={snap} session={session} />
+      <CartPanel snap={snap} session={session} />
+      <footer className="stage-footer">
+        <span>
           Signed in as {username}.{" "}
-          <button type="button" className="secondary" onClick={() => void signOut()}>
+          <button type="button" onClick={() => void signOut()}>
             Sign out
           </button>
-        </p>
-      </header>
-      <p className="hint">{OPENING_MESSAGE}</p>
-      {!snap.started && (
-        <p>
-          <button type="button" onClick={() => void session.start()} disabled={!snap.connected}>
-            {snap.connected ? "Start shopping" : "Connecting..."}
-          </button>
-        </p>
-      )}
-      {snap.error && (
-        <p className="problem">
-          <strong>Problem:</strong> {snap.error}
-        </p>
-      )}
-      {snap.question && (
-        <p className="question">
-          <strong>Waiting for your answer:</strong> {snap.question}
-        </p>
-      )}
-      <footer className="hint">
-        Nutrition facts: Canadian Nutrient File 2015, Health Canada. Contains information licensed under the{" "}
-        <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>. Brands and prices are fictional to prevent trademark and copyright infringement, per the rules of the competition.
+        </span>
+        <span>
+          Pictures: FLUX.1 schnell. Nutrition: Canadian Nutrient File 2015, Health Canada, under the{" "}
+          <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>. Brands and prices are fictional to prevent trademark and copyright infringement, per the rules of the competition.
+        </span>
       </footer>
-      <div className="store-grid">
-        <div>
-          <PipelineDisplay stage={snap.stage} connected={snap.connected} level={snap.level} interim={snap.interim} />
-          <Conversation lines={snap.conversation} />
-        </div>
-        <div>
-          <CartList cart={snap.cart} />
-          <ProductList products={snap.products} />
-          <ChatRoomPanel room={room} />
-        </div>
-      </div>
-    </>
+    </Stage>
   );
 }

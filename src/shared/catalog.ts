@@ -90,11 +90,27 @@ export function ambiguousCandidates(catalog: Catalog, shopperWords: string, chos
   return unique.some((k) => new RegExp(`\\b${k}\\b`).test(said)) ? null : candidates;
 }
 
+/** "2027-01-31" -> "January 31, 2027" (screens and speech). */
+export function longDate(ymd: string): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1)).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" });
+}
+
+/** Products with a coupon today, biggest saving first (Requirement 6.4). */
+export function couponProducts(catalog: Catalog): Product[] {
+  return [...catalog.values()].filter((p) => p.couponCents > 0).toSorted((a, b) => b.couponCents - a.couponCents);
+}
+
+/** True when the shopper asks about coupons, deals or sales. */
+export function isCouponRequest(text: string): boolean {
+  return /\b(coupons?|deals?|discounts?|on sale|sales|specials?|savings?)\b/i.test(text);
+}
+
 /** One product as a sentence, warning first when it contains a saved allergy (Requirement 17.3). */
 export function describeProduct(p: Product, savedAllergies: readonly Allergen[]): string {
   const hits = p.allergens.filter((a) => savedAllergies.includes(a));
   const warning = hits.length ? `Warning: contains ${hits.join(" and ")}, which you said you are allergic to. ` : "";
-  const coupon = p.couponCents > 0 ? `, coupon ${formatDollars(p.couponCents)} off` : "";
+  const coupon = p.couponCents > 0 ? `, ${formatDollars(Math.max(0, p.priceCents - p.couponCents))} with a coupon that saves ${formatDollars(p.couponCents)}${p.couponExpiresOn ? ` until ${longDate(p.couponExpiresOn)}` : ""}` : "";
   const label = [...p.allergens.filter((a) => !hits.includes(a)).map((a) => `contains ${a}`), ...p.warnings];
   return `${warning}${p.name}, ${formatDollars(p.priceCents)} ${p.unit}${coupon}${label.length ? `. Label: ${label.join(", ")}` : ""}`;
 }

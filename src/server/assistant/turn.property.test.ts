@@ -1,5 +1,5 @@
 // Property 3 (Requirement 9.7): for any model output, every product shown or proposed is a catalog product
-// with catalog data, and every price in a code-written question is catalog price times quantity.
+// with catalog data, and every price in a code-written question is the catalog coupon price times quantity.
 // The model is replaced by MockLanguageModelV4 (ai/test) that plays a random script of tool calls and text,
 // including made-up product ids and made-up product names.
 import * as fc from "fast-check";
@@ -7,6 +7,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { describe, it } from "vitest";
 import type { ShopperState } from "../../shared/conversation";
 import { formatDollars } from "../../shared/money";
+import { unitPriceCents } from "../../shared/pricing";
 import { TEST_CATALOG, TEST_PRODUCTS } from "../../shared/test-catalog";
 import { modelTurn } from "./turn";
 
@@ -51,7 +52,7 @@ describe("Property 3: no invented products or prices (Requirement 9.7)", () => {
         if (pending?.kind === "cart_change") {
           const product = TEST_CATALOG.get(pending.change.productId);
           if (!product) return false;
-          if (pending.change.action !== "remove" && !out.reply.includes(formatDollars(product.priceCents * pending.change.quantity))) return false;
+          if (pending.change.action !== "remove" && !out.reply.includes(formatDollars(unitPriceCents(product) * pending.change.quantity))) return false;
         }
         // The cart itself never changes in a model turn (ADR002).
         return JSON.stringify(out.state.cart) === JSON.stringify(state.cart);

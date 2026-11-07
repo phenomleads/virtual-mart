@@ -3,7 +3,7 @@
 import { generateText, hasToolCall, stepCountIs, tool, type LanguageModel } from "ai";
 import { z } from "zod";
 import { cartStatusLine, questionFor, type Pending, type ShopperState } from "../../shared/conversation";
-import { ALLERGENS, ambiguousCandidates, describeForModel, describeProduct, searchCatalog, type Catalog, type Product } from "../../shared/catalog";
+import { ALLERGENS, ambiguousCandidates, couponProducts, isCouponRequest, describeForModel, describeProduct, searchCatalog, type Catalog, type Product } from "../../shared/catalog";
 import { cartTotalCents } from "../../shared/cart";
 import { formatDollars } from "../../shared/money";
 
@@ -22,6 +22,7 @@ Rules:
 - You cannot change the cart, and you must never say that you added, removed or changed anything. When the shopper asks to add, remove or change the amount of a product, including short requests like "add one", "add it" or "yes, add that" about the product just discussed, call propose_cart_change in this turn with that product's id. Never ask "shall I add it?" or "does that look right?" yourself: the tool asks the shopper for you.
 - If the shopper asks to add a kind of product and more than one product matches, call propose_choice with the matching ids. Never pick one for them.
 - If the shopper wants to change their saved allergies, call propose_allergy_change.
+- When the shopper asks about coupons, deals or sales, use the products above or call list_coupons; say how much each coupon saves and when it ends.
 - Keep replies short: at most three sentences. Plain words, no lists, no markdown, no emojis.`;
 
 function cartText(state: ShopperState, catalog: Catalog): string {
@@ -55,7 +56,7 @@ export function claimsCartChange(text: string): boolean {
 export async function modelTurn(model: LanguageModel, signal: AbortSignal, text: string, state: ShopperState, catalog: Catalog, history: History, recent: readonly Product[]): Promise<TurnOutcome> {
   const allergies = state.allergies ?? [];
   // Search in code with the shopper's own words, so most turns need one model call (spike 02 latency fix).
-  const pre = searchCatalog(catalog, text);
+  const pre = isCouponRequest(text) ? couponProducts(catalog) : searchCatalog(catalog, text);
   const shown = new Map(pre.map((p) => [p.id, p]));
   let next: ShopperState = { ...state, pending: null };
   let codeReply: string | null = null; // a proposal ends the turn with a code-written question
@@ -88,6 +89,16 @@ ${recent.length ? recent.map((p) => `- id ${p.id}: ${p.name}`).join("\n") : "- n
           const found = searchCatalog(catalog, query);
           for (const p of found) shown.set(p.id, p);
           return found.length ? found.map((p) => ({ id: p.id, description: describeForModel(p, allergies) })) : { result: "No products found. Virtual Mart does not carry this." };
+        },
+      }),
+      list_coupons: tool({
+        description: "List every product with a coupon today: price, amount saved and the last day.",
+        inputSchema: z.object({}),
+        execute: async () => {
+          toolCalls.push("list_coupons");
+          const deals = couponProducts(catalog);
+          for (const p of deals) shown.set(p.id, p);
+          return deals.length ? deals.map((p) => ({ id: p.id, description: describeForModel(p, allergies) })) : { result: "There are no coupons today." };
         },
       }),
       read_cart: tool({

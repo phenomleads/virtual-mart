@@ -2,6 +2,7 @@
 // The model only classifies the answer (D49); everything here is code. Property 1: the cart changes only
 // when a cart change is pending and the answer is "yes".
 import { applyCartChange, cartItemCount, cartTotalCents, type Cart, type CartChange } from "./cart";
+import { unitPriceCents } from "./pricing";
 import { describeProduct, type Allergen, type Catalog } from "./catalog";
 import { formatDollars } from "./money";
 
@@ -40,7 +41,7 @@ export function questionFor(p: Pending, catalog: Catalog, allergies: readonly Al
       if (p.change.action === "remove") return `Remove ${product.name} from your cart? Say yes or no.`;
       const verb = p.change.action === "add" ? "Add" : "Change to";
       // The description puts the allergy warning before the question (Requirement 17.3).
-      return `${describeProduct(product, allergies)}. ${verb} ${p.change.quantity} of ${product.name}, ${formatDollars(product.priceCents * p.change.quantity)}? Say yes or no.`;
+      return `${describeProduct(product, allergies)}. ${verb} ${p.change.quantity} of ${product.name}, ${formatDollars(unitPriceCents(product) * p.change.quantity)}${product.couponCents > 0 ? " with the coupon" : ""}? Say yes or no.`;
     }
     case "choice": {
       const options = p.productIds.map((id, n) => {
