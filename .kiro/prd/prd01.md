@@ -208,7 +208,7 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 | Product question: with "hear only while holding J", a friend who talks while you are not holding J is missed | CLOSED: by design (user, 11-05); the room transcript holds what was said (D40); the store assistant takes priority |
 | Delete spike Worker vm-spike-friends-room and the RealtimeKit spike app after spike 03 | DONE (11-05): Worker deleted (URL 404). RealtimeKit API has no delete-app method (apps: list, get, update, create), so all 3 spike meetings set INACTIVE; empty app `vm-spike-friends-room` remains (free; user can delete in dashboard). Local code kept |
 | Dedicated least-privilege API token (Realtime + Workers AI only) before any Worker holds a token | POSTPONED: user chose the existing token for now (D41) |
-| Verify an open-but-idle store page lets the Durable Object hibernate (no duration billing) | OPEN (D37) |
+| Verify an open-but-idle store page lets the Durable Object hibernate (no duration billing) | DONE 2026-11-07 for a socket client (65 min idle: 3.6 s active, 0.46 GB-s). Still OPEN: one other object awake 15 min with 0 ms CPU, cause unknown |
 | Store assistant latency 7 s with the accurate models | DONE: hidden reasoning + 2 model calls; 2.5-2.8 s with gemma, thinking off (spike02 addendum) |
 | "Let me check" spoken filler while the assistant works (D27) | DONE (spike 02b; first sentence of every model turn) |
 | S2S cost research (Cloudflare, Nova Sonic, OpenAI, Gemini, xAI) | DONE (desk) - .kiro/evidence/research/r01-speech-to-speech-costs.md |

@@ -120,7 +120,7 @@
 - [ ] 11. Deploy and verify costs
   - [x] 11.1 Deploy; put secrets in Secrets Store; run the synthetic-speech end-to-end test
     - _Requirements: 1.7, 6.5_
-  - [ ] 11.2 Leave one store tab idle for 1 hour; read Durable Object duration from analytics; record in .kiro/evidence
+  - [x] 11.2 Leave one store tab idle for 1 hour; read Durable Object duration from analytics; record in .kiro/evidence. DONE 2026-11-07: 65 min idle socket used 3.6 s active (0.46 GB-s). Open: one other object awake 15 min with 0 ms CPU, cause unknown
     - _Requirements: 15.5, D37, Q7_
   - [ ] 11.3 User tests Chrome on Windows and VoiceOver on macOS
     - _Requirements: 5.11, 12.1, Q30_
