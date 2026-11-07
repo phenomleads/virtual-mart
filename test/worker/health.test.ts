@@ -14,7 +14,7 @@ describe("worker", () => {
     expect(keys).not.toContain("CLOUDFLARE_API_TOKEN");
     expect(keys).not.toContain("CLOUDFLARE_ACCOUNT_ID");
     // Only the Secrets Store bindings (read with .get()) may look like secrets; no plain-text values.
-    expect(keys.filter((k) => /TOKEN|SECRET|KEY|PASSWORD/i.test(k)).toSorted()).toEqual(["RTK_API_TOKEN", "SESSION_KEY", "SITE_PASSWORD"]);
+    expect(keys.filter((k) => /TOKEN|SECRET|KEY|PASSWORD/i.test(k)).toSorted()).toEqual(["ADMIN_TOKEN", "RTK_API_TOKEN", "SESSION_KEY", "SITE_PASSWORD"]);
     for (const s of [env.SITE_PASSWORD, env.SESSION_KEY, env.RTK_API_TOKEN]) expect(typeof s.get).toBe("function");
   });
 });

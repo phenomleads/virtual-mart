@@ -30,7 +30,7 @@
   "observability": { "enabled": true },
   // Chat room (task 9.1): identifiers only, created by scripts/realtime-setup.mjs. The API token that
   // mints join tokens is the Secrets Store secret VM_RTK_API_TOKEN (bound in vite.config.ts, PRD01 D41).
-  // Secrets Store bindings (VM_SITE_PASSWORD, VM_SESSION_KEY, VM_RTK_API_TOKEN) are added in vite.config.ts
+  // Secrets Store bindings (VM_SITE_PASSWORD, VM_SESSION_KEY, VM_RTK_API_TOKEN, VM_ADMIN_TOKEN) are added in vite.config.ts
   // so the store id stays out of the repo (D55).
   "vars": {
     "CF_ACCOUNT_ID": "3c698eddbe5f501b68691a661dfb3cd5",

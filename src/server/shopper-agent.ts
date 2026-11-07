@@ -291,6 +291,21 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     this.setState({ ...this.state, room: { ...this.state.room, capScheduleId: null } });
   }
 
+  /**
+   * Admin script (D67): deletes everything this shopper has (cart, allergies, conversation, alarms) and
+   * closes their tabs. Leaves the chat room first. The SDK's destroy() deletes all storage and ends the
+   * object; the next sign-in with this name starts empty.
+   */
+  async forgetShopper(): Promise<void> {
+    for (const c of this.getConnections()) c.close(4003, "account removed");
+    try {
+      await kick(await roomConfig(this.env), this.name);
+    } catch (err) {
+      console.error(JSON.stringify({ event: "forget_kick_failed", cause: String(err) }));
+    }
+    await this.destroy();
+  }
+
   /** Scheduled 20 minutes after a join: removes the shopper from the room whatever the browser does. */
   async endRoomVisit(): Promise<void> {
     this.setState({ ...this.state, room: { ...this.state.room, capScheduleId: null } });

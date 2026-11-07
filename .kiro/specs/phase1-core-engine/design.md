@@ -5,7 +5,7 @@
 Phase 1 is one Cloudflare Worker (Hono) that serves a React 19 single-page app and routes to two Durable Object classes, plus one D1 database and one RealtimeKit app. It implements requirements.md (Requirements 1-17) and reuses code proven in spikes 01, 02b and 03 after a review pass (D19).
 
 Main ideas:
-- One ShopperAgent Durable Object per username holds that user's store assistant, cart, allergies and conversation in its own SQLite storage (D45). At most 10 usernames, so at most 10 ShopperAgents; 2 tabs per username share one (20 people).
+- One ShopperAgent Durable Object per username holds that user's store assistant, cart, allergies and conversation in its own SQLite storage (D45). At most 15 usernames (D66, was 10), so at most 15 ShopperAgents; 2 tabs per username share one (20 people).
 - One Registry Durable Object holds the list of usernames, open-tab counts and failed-login counts.
 - D1 holds shared, read-only data: the 10-product catalog with Canadian Nutrient File nutrition and allergens.
 - RealtimeKit holds one default chat room (at most 10 people).
@@ -56,7 +56,7 @@ Built with `withVoice(Agent)` from `agents/voice` (spike 02b server.ts).
 
 ### Registry Durable Object (single instance)
 
-Holds: usernames (max 10), open tabs per username (max 2) and total (max 20), failed logins per IP (10 in 15 minutes). Touched only on login, tab open and tab close, so it sleeps almost all the time. No timers.
+Holds: usernames (max 15, D66), open tabs per username (max 2) and total (max 20), failed logins per IP (10 in 15 minutes). Touched only on login, tab open and tab close, so it sleeps almost all the time. No timers.
 
 ### Browser modules (React 19 + TanStack Router)
 

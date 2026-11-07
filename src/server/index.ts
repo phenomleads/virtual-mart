@@ -8,7 +8,8 @@ import { normalizeUsername } from "../shared/username";
 import { loadProducts } from "./catalog-repo";
 import { passwordMatches } from "./password";
 import { liveParticipants, roomConfig } from "./realtime";
-import { MAX_TABS_PER_USERNAME, MAX_TABS_TOTAL } from "./registry";
+import { MAX_TABS_PER_USERNAME, MAX_TABS_TOTAL, MAX_USERNAMES } from "./registry";
+import { adminAuthorized } from "./admin";
 import { endSession, readSession, startSession } from "./session";
 
 export { Registry } from "./registry";
@@ -25,7 +26,7 @@ const LOGIN_ERRORS = {
   wrong_password: "That site password is not right. Please check it and try again.",
   bad_username: "Your name for the store needs at least 7 English letters or numbers, with no spaces, dashes, underscores or other symbols. For example: margaret1.",
   locked: "Too many wrong passwords from this computer. Please wait 15 minutes and try again.",
-  store_full: "The store is full: it already has 10 shoppers. Please use one of the existing names.",
+  store_full: `The store is full: it already has ${MAX_USERNAMES} shoppers. Please use one of the existing names.`,
 } as const;
 
 app.post("/api/login", async (c) => {
@@ -47,8 +48,45 @@ app.post("/api/logout", (c) => {
   return c.json({ ok: true });
 });
 
+// Admin (D67): list and delete usernames. Called only by scripts/users.mjs with the admin token
+// (Secrets Store VM_ADMIN_TOKEN); never by the store page. Registered before the session check.
+const AdminDelete = z.object({ usernames: z.array(z.string().max(100)).min(1).max(15) });
+
+app.use("/api/admin/*", async (c, next) => {
+  if (!(await adminAuthorized(c.req.header("authorization"), c.env.ADMIN_TOKEN))) return c.json({ ok: false, message: "Not allowed." }, 403);
+  await next();
+});
+
+app.get("/api/admin/users", async (c) => c.json({ ok: true, max: MAX_USERNAMES, users: await c.env.Registry.getByName("main").listUsers() }));
+
+app.post("/api/admin/users/delete", async (c) => {
+  const body = AdminDelete.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ ok: false, message: "Send { usernames: [...] }." }, 400);
+  const registry = c.env.Registry.getByName("main");
+  const results: { username: string; removed: boolean }[] = [];
+  for (const raw of body.data.usernames) {
+    const username = normalizeUsername(raw);
+    if (!username) {
+      results.push({ username: raw, removed: false });
+      continue;
+    }
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- one shopper at a time keeps the log readable; at most 15
+      await c.env.ShopperAgent.getByName(username).forgetShopper();
+    } catch (err) {
+      // destroy() ends the object right after it returns, which can surface here as an error.
+      console.info(JSON.stringify({ event: "forget_shopper_returned", username, cause: String(err) }));
+    }
+    // oxlint-disable-next-line no-await-in-loop
+    results.push({ username, removed: await registry.removeUser(username) });
+  }
+  console.info(JSON.stringify({ event: "admin_delete", results }));
+  return c.json({ ok: true, results });
+});
+
 // Everything below needs a session.
 app.use("/api/*", async (c, next) => {
+  if (c.req.path.startsWith("/api/admin/")) return next();
   const username = await readSession(c);
   if (!username) return c.json({ ok: false, message: "Please sign in." }, 401);
   c.set("username", username);

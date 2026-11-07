@@ -7,6 +7,8 @@ interface VirtualMartSecrets {
   SESSION_KEY: SecretsStoreSecret;
   /** Cloudflare API token used to mint chat room join tokens and enforce the room cap (D41). */
   RTK_API_TOKEN: SecretsStoreSecret;
+  /** Admin token for scripts/users.mjs: list and delete usernames (D67). */
+  ADMIN_TOKEN: SecretsStoreSecret;
 }
 
 declare namespace Cloudflare {

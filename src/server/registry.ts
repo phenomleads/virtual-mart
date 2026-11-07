@@ -1,9 +1,9 @@
-// Registry: one instance ("main"). Usernames (max 10) and failed logins per IP (10 in 15 minutes locks
+// Registry: one instance ("main"). Usernames (max 15, D66) and failed logins per IP (10 in 15 minutes locks
 // the IP for 15 minutes). Requirement 1.2, 1.9. Calls are handled one at a time by the platform, so the
 // checks below cannot race. No alarms: old rows are deleted on the next call.
 import { DurableObject } from "cloudflare:workers";
 
-export const MAX_USERNAMES = 10;
+export const MAX_USERNAMES = 15; // PRD01 D66 (was 10); the chat room stays at 10 people
 export const MAX_FAILED_LOGINS = 10;
 export const LOCK_WINDOW_MS = 15 * 60 * 1000;
 export const MAX_ROOM_PEOPLE = 10;
@@ -51,6 +51,24 @@ export class Registry extends DurableObject<Env> {
 
   totalTabs(now: number): number {
     return this.ctx.storage.sql.exec<{ n: number | null }>(`SELECT SUM(count) AS n FROM tabs WHERE updated_at > ?`, now - TAB_ROW_TTL_MS).one().n ?? 0;
+  }
+
+  /** Every registered username, oldest first (admin script, D67). */
+  listUsers(): { username: string; createdAt: number; lastSeenAt: number }[] {
+    return this.ctx.storage.sql
+      .exec<{ username: string; created_at: number; last_seen_at: number }>(`SELECT username, created_at, last_seen_at FROM users ORDER BY created_at`)
+      .toArray()
+      .map((r) => ({ username: r.username, createdAt: r.created_at, lastSeenAt: r.last_seen_at }));
+  }
+
+  /** Frees a username (admin script, D67). The shopper's own data is deleted by ShopperAgent.forgetShopper(). */
+  removeUser(username: string): boolean {
+    const sql = this.ctx.storage.sql;
+    const existed = sql.exec(`SELECT 1 FROM users WHERE username = ?`, username).toArray().length > 0;
+    sql.exec(`DELETE FROM users WHERE username = ?`, username);
+    sql.exec(`DELETE FROM tabs WHERE username = ?`, username);
+    sql.exec(`DELETE FROM room_reservations WHERE username = ?`, username);
+    return existed;
   }
 
   releaseRoomSlot(username: string): void {

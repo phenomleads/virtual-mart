@@ -11,6 +11,7 @@
     "db:local": "wrangler d1 migrations apply virtual-mart --local",
     "secrets:local": "node scripts/secrets-local.mjs",
     "secrets:remote": "node scripts/secrets-local.mjs --remote",
+    "users": "node scripts/users.mjs",
     "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json && tsc -p test/tsconfig.json",
     "lint": "oxlint --deny-warnings",
     "test": "vitest --run",
