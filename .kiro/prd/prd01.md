@@ -36,7 +36,7 @@ Core principle (all phases): the voice AI makes decisions and keeps the human in
 
 | # | Topic | Decision | Status |
 |---|-------|----------|--------|
-| D1 | Judge access | Site password plus a username of at least 7 letters or digits; at most 10 usernames. Generous limits: 300 assistant turns and 60 chat room joins an hour per username, 2 tabs per username, 20 tabs total; 10 wrong passwords in 15 minutes locks that IP for 15 minutes (spec Q1, Q16, Q31) | CLOSED |
+| D1 | Judge access | Site password plus a username of at least 7 letters or digits; at most 15 usernames (D66, was 10). Generous limits: 300 assistant turns and 60 chat room joins an hour per username, 2 tabs per username, 20 tabs total; 10 wrong passwords in 15 minutes locks that IP for 15 minutes (spec Q1, Q16, Q31) | CLOSED |
 | D2 | Halloween styling | Decorative only, at the end if needed | CLOSED |
 | D3 | Category | Resurrection leaning | OPEN |
 | D4 | Platform | Cloudflare (paid) + Neon now. Compare cost with AWS later and switch if cheaper/more accurate. No Cloudflare mention in video/pitch | CLOSED |

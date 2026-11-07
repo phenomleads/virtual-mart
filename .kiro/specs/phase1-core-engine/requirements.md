@@ -77,7 +77,7 @@ Stack (D5): TypeScript 5.9, React 19, TanStack Router, Hono on Cloudflare Worker
 6. IF a username exceeds 300 store assistant turns in an hour, 60 chat room joins in an hour or 2 open tabs, or the whole app exceeds 20 open tabs, THEN THE Rate_Limiter SHALL refuse the extra request with a plain message (Q1).
 7. THE Virtual_Mart SHALL store the Judge_Login secrets and the Cloudflare API token in Cloudflare Secrets Store, bound to the Worker, when deployed, and in .env.local only for local development; no secret SHALL be committed to git (D21, D41; Secrets Store is in beta and open to all accounts).
 8. WHEN a Shopper signs in again with the same username within 30 days, THE Virtual_Mart SHALL restore that username's Cart, allergies and conversation from its Durable Object SQLite storage together as one unit; all three SHALL share one 30-day window counted from the last sign-in, and IF any of the three cannot be restored, THEN THE Virtual_Mart SHALL restore none of them and say so in plain words (Q15; analysis 2026-11-06).
-9. IF 10 usernames already exist and a visitor enters a new username, THEN THE Auth_Gateway SHALL refuse it and say the store is full (Q31).
+9. IF 15 usernames already exist (was 10; PRD01 D66) and a visitor enters a new username, THEN THE Auth_Gateway SHALL refuse it and say the store is full (Q31).
 
 ### Requirement 2: Setup phase microphone check (D30)
 

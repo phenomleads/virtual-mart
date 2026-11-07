@@ -51,7 +51,7 @@
     - _Requirements: 9.3_
 
 - [x] 5. Login and Registry
-  - [x] 5.1 Registry Durable Object: usernames (max 10), tabs (2 per username, 20 total), failed logins per IP (10 in 15 min) DONE 2026-11-07: tab limits enforced before connect and at the socket upgrade.
+  - [x] 5.1 Registry Durable Object: usernames (max 15 since 11-07, D66), tabs (2 per username, 20 total), failed logins per IP (10 in 15 min) DONE 2026-11-07: tab limits enforced before connect and at the socket upgrade.
     - _Requirements: 1.2, 1.6, 1.9_
   - [x] 5.2 POST /api/login and /api/logout; signed 30-day cookie (HMAC key from Secrets Store); username rule (7+ letters or digits). First add the Secrets Store binding. The store id must never be written in the repo (user, 2026-11-06): read it from `.env.local` and add the binding in vite.config.ts through the Vite plugin's `config` option (programmatic configuration, ext-docs .../vite-plugin/reference/api.mdx). The API token needs "Account Secrets Store Edit" first (access-control.mdx: Edit is required to bind). Test-only secret in vitest.config.ts
     - _Requirements: 1.1, 1.3, 1.7, Q15_

@@ -161,7 +161,7 @@ Rules (D37): only one-shot `setTimeout`; no `setInterval`; no alarms that resche
 | Chat room limit reached | You left the chat room after 20 minutes. | Hold J to rejoin. |
 | Rate limit | You have used the store a lot this hour. | Wait a few minutes. |
 | Too many wrong passwords | Too many attempts. | Try again in 15 minutes. |
-| Store full (10 usernames) | The store is full. | Use an existing username. |
+| Store full (15 usernames, D66) | The store is full. | Use an existing username. |
 
 Connection states shown: Connecting, Connected, Reconnecting, Offline (Q25).
 
