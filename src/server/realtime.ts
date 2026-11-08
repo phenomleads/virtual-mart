@@ -2,7 +2,7 @@
 //   GET  {app}/meetings/{meeting}/active-session            live_participants (404 = no session = 0)
 //   POST {app}/meetings/{meeting}/participants              add participant -> { id, token }
 //   POST {app}/meetings/{meeting}/participants/{id}/token   refresh token (same participant record)
-//   POST {app}/meetings/{meeting}/active-session/kick       { custom_participant_ids }
+//   POST {app}/meetings/{meeting}/active-session/kick       { participant_ids }  (the meeting participant id)
 // Tokens are JWTs valid 100 days (concepts/participant.mdx), so the 20-minute limit is enforced by kicking.
 import { z } from "zod";
 
@@ -54,9 +54,18 @@ export async function joinToken(cfg: RoomConfig, username: string, participantId
   return { participantId: p.data.id, token: p.data.token };
 }
 
-/** Removes the shopper from the live session (20-minute server cap, Requirement 14.5). */
-export async function kick(cfg: RoomConfig, username: string): Promise<void> {
-  const r = await call(cfg, "POST", "/active-session/kick", { custom_participant_ids: [username] });
+const Kicked = z.object({ participants: z.array(z.object({ id: z.string() })).optional() });
+
+/**
+ * Removes the shopper from the live session (20-minute server cap, Requirement 14.5). Uses the meeting
+ * participant id: kicking by custom_participant_ids answers 200 but removes nobody (live test 2026-11-07,
+ * .kiro/evidence README). Returns how many were removed (0 when the shopper had already left).
+ */
+export async function kick(cfg: RoomConfig, participantId: string): Promise<number> {
+  const r = await call(cfg, "POST", "/active-session/kick", { participant_ids: [participantId] });
   // 404: no live session or the shopper already left; nothing to remove.
-  if (r.status !== 200 && r.status !== 404) throw new RealtimeError(`kick: HTTP ${r.status}`);
+  if (r.status === 404) return 0;
+  if (r.status !== 200) throw new RealtimeError(`kick: HTTP ${r.status}`);
+  const k = Kicked.safeParse(r.data);
+  return k.success ? (k.data.participants?.length ?? 0) : 0;
 }

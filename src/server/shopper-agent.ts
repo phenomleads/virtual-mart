@@ -335,7 +335,8 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   async forgetShopper(): Promise<void> {
     for (const c of this.getConnections()) c.close(4003, "account removed");
     try {
-      await kick(await roomConfig(this.env), this.name);
+      const id = this.state.room.participantId;
+      if (id) await kick(await roomConfig(this.env), id);
     } catch (err) {
       console.error(JSON.stringify({ event: "forget_kick_failed", cause: String(err) }));
     }
@@ -345,7 +346,15 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   /** Scheduled 20 minutes after a join: removes the shopper from the room whatever the browser does. */
   async endRoomVisit(): Promise<void> {
     this.setState({ ...this.state, room: { ...this.state.room, capScheduleId: null } });
-    await kick(await roomConfig(this.env), this.name);
+    const id = this.state.room.participantId;
+    if (!id) return;
+    try {
+      const removed = await kick(await roomConfig(this.env), id);
+      console.info(JSON.stringify({ event: "room_cap_kick", removed }));
+    } catch (err) {
+      // Logged, not thrown: a thrown alarm would be retried. The next join schedules a new cap anyway.
+      console.error(JSON.stringify({ event: "room_cap_kick_failed", cause: String(err) }));
+    }
   }
 
   /** Cart buttons: change the cart at once through the Cart_Reducer, then one status line (Requirement 7.3). */

@@ -285,8 +285,10 @@ function ProductCard({ p, allergies, inCart, onAdd }: { p: Product; allergies: r
           </span>
         ))}
       </p>
-      <button type="button" className="add-btn" onClick={onAdd} aria-label={`Add 1 ${p.shortName} to cart${inCart ? `, ${inCart} in your cart now` : ""}`}>
+      {/* The visible words come first in the name (WCAG 2.5.3), so "click Add to cart" works in voice control. */}
+      <button type="button" className="add-btn" onClick={onAdd}>
         {inCart ? `Add 1 more (${inCart} in cart)` : "Add to cart"}
+        <span className="visually-hidden">: {p.shortName}</span>
       </button>
     </li>
   );

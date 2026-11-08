@@ -33,7 +33,7 @@ async function shopper(user) {
   }
   await page.getByLabel("Search products").fill("roma");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("button", { name: /^Add 1 Roma Tomatoes to cart/ }).click();
+  await page.getByRole("button", { name: /^Add (to cart|1 more).*: Roma Tomatoes$/ }).click();
   await lines.first().waitFor({ timeout: 10_000 });
   return page;
 }

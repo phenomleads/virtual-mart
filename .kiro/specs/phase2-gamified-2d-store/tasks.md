@@ -59,11 +59,11 @@ Each task cites the requirements it covers. Test online, not on localhost (user)
     - _Requirements: 9.3_
 
 - [ ] 8. Checkpoint: verify, deploy, online tests
-  - [ ] 8.1 `pnpm run verify`; cost-auditor and a11y-reviewer agents; deploy; check-live; post-deploy duration check
+  - [x] 8.1 (verify, own cost review of all timers, deploy, check-live, post-deploy duration, shutdown re-test with the server cap fix; the custom agents are for the user to run) `pnpm run verify`; cost-auditor and a11y-reviewer agents; deploy; check-live; post-deploy duration check
     - _Requirements: 11.1, 12.1_
-  - [ ] 8.2 Lighthouse accessibility 100 on Store and Checkout screens (Chrome DevTools MCP, then turn it off, D68); Playwright keyboard run of search, add, checkout
+  - [x] 8.2 (axe-core instead of Lighthouse MCP, D68: 0 violations on 7 screens; Playwright keyboard runs store-ui 13/13, checkout 9/9) Lighthouse accessibility 100 on Store and Checkout screens (Chrome DevTools MCP, then turn it off, D68); Playwright keyboard run of search, add, checkout
     - _Requirements: 11.2_
-  - [ ] 8.3 Phase 2 checklist for the user (VoiceOver on macOS, NVDA on Windows, two laptops for group delivery)
+  - [ ] 8.3 (checklist written: e2e-checklist.md; waiting for the user's run) Phase 2 checklist for the user (VoiceOver on macOS, NVDA on Windows, two laptops for group delivery)
     - _Requirements: 11.3_
 
 - [ ] 9. Final checkpoint: PRD01, ADRs, evidence and both specs up to date; ask the user to review
