@@ -2,6 +2,7 @@
 // the IP for 15 minutes). Requirement 1.2, 1.9. Calls are handled one at a time by the platform, so the
 // checks below cannot race. No alarms: old rows are deleted on the next call.
 import { DurableObject } from "cloudflare:workers";
+import { GROUP_MAX_MEMBERS, GROUP_OPEN_MS, ORDER_RETENTION_MS, memberShare, type GroupView } from "../shared/orders";
 
 export const MAX_USERNAMES = 15; // PRD01 D66 (was 10); the block party stays at 10 people
 export const MAX_FAILED_LOGINS = 10;
@@ -22,6 +23,10 @@ export class Registry extends DurableObject<Env> {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS ip_locks (ip TEXT PRIMARY KEY, until INTEGER NOT NULL)`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS room_reservations (username TEXT PRIMARY KEY, until INTEGER NOT NULL)`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS tabs (username TEXT PRIMARY KEY, count INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
+    // Group deliveries (phase 2 Requirement 9). Open while now < closes_at and under 10 members; checked when
+    // read, never by an alarm (Requirement 12.2). Rows stay 30 days so "Your orders" can show the final share.
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS groups (id TEXT PRIMARY KEY, opened_by TEXT NOT NULL, opened_at INTEGER NOT NULL, closes_at INTEGER NOT NULL)`);
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS group_members (group_id TEXT NOT NULL, username TEXT NOT NULL, joined_at INTEGER NOT NULL, PRIMARY KEY (group_id, username))`);
   }
 
   /**
@@ -69,6 +74,71 @@ export class Registry extends DurableObject<Env> {
     sql.exec(`DELETE FROM tabs WHERE username = ?`, username);
     sql.exec(`DELETE FROM room_reservations WHERE username = ?`, username);
     return existed;
+  }
+
+  /** Starts a group delivery with this shopper as its first member. */
+  openGroup(username: string, now: number): { id: string; closesAt: number; members: number } {
+    this.#forgetOldGroups(now);
+    const id = `G${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const closesAt = now + GROUP_OPEN_MS;
+    this.ctx.storage.sql.exec(`INSERT INTO groups (id, opened_by, opened_at, closes_at) VALUES (?, ?, ?, ?)`, id, username, now, closesAt);
+    this.ctx.storage.sql.exec(`INSERT INTO group_members (group_id, username, joined_at) VALUES (?, ?, ?)`, id, username, now);
+    return { id, closesAt, members: 1 };
+  }
+
+  /** Joins an open group. Joining twice is fine (same place in the group). */
+  joinGroup(id: string, username: string, now: number): { ok: true; closesAt: number; members: number; index: number } | { ok: false; reason: "closed" | "full" } {
+    const sql = this.ctx.storage.sql;
+    const g = sql.exec<{ closes_at: number }>(`SELECT closes_at FROM groups WHERE id = ?`, id).toArray()[0];
+    if (!g || now >= g.closes_at) return { ok: false, reason: "closed" };
+    const names = this.#members(id);
+    if (!names.includes(username)) {
+      if (names.length >= GROUP_MAX_MEMBERS) return { ok: false, reason: "full" };
+      sql.exec(`INSERT INTO group_members (group_id, username, joined_at) VALUES (?, ?, ?)`, id, username, now);
+      names.push(username);
+    }
+    return { ok: true, closesAt: g.closes_at, members: names.length, index: names.indexOf(username) };
+  }
+
+  /** Leaves a group before it closes; the fee is shared again among the rest (Requirement 9.4). */
+  leaveGroup(id: string, username: string, now: number): boolean {
+    const g = this.ctx.storage.sql.exec<{ closes_at: number }>(`SELECT closes_at FROM groups WHERE id = ?`, id).toArray()[0];
+    if (!g || now >= g.closes_at) return false;
+    this.ctx.storage.sql.exec(`DELETE FROM group_members WHERE group_id = ? AND username = ?`, id, username);
+    return true;
+  }
+
+  /** Groups a shopper may join now, newest first, with the share they would pay. */
+  openGroups(now: number): GroupView[] {
+    this.#forgetOldGroups(now);
+    const rows = this.ctx.storage.sql.exec<{ id: string; opened_by: string; closes_at: number }>(`SELECT id, opened_by, closes_at FROM groups WHERE closes_at > ? ORDER BY opened_at DESC`, now).toArray();
+    return rows
+      .map((r) => ({ id: r.id, openedBy: r.opened_by, closesAt: r.closes_at, members: this.#members(r.id).length }))
+      .filter((g) => g.members > 0 && g.members < GROUP_MAX_MEMBERS)
+      .map((g) => ({ ...g, shareIfJoinCents: memberShare(g.members, g.members + 1) }));
+  }
+
+  /** For "Your orders": each group's member count and this shopper's share now. */
+  groupShares(ids: string[], username: string, now: number): Record<string, { members: number; open: boolean; shareCents: number | null }> {
+    const out: Record<string, { members: number; open: boolean; shareCents: number | null }> = {};
+    for (const id of ids) {
+      const g = this.ctx.storage.sql.exec<{ closes_at: number }>(`SELECT closes_at FROM groups WHERE id = ?`, id).toArray()[0];
+      if (!g) continue;
+      const names = this.#members(id);
+      const index = names.indexOf(username);
+      out[id] = { members: names.length, open: now < g.closes_at, shareCents: index < 0 ? null : memberShare(index, names.length) };
+    }
+    return out;
+  }
+
+  #members(id: string): string[] {
+    return this.ctx.storage.sql.exec<{ username: string }>(`SELECT username FROM group_members WHERE group_id = ? ORDER BY joined_at, username`, id).toArray().map((r) => r.username);
+  }
+
+  #forgetOldGroups(now: number): void {
+    const old = now - ORDER_RETENTION_MS;
+    this.ctx.storage.sql.exec(`DELETE FROM group_members WHERE group_id IN (SELECT id FROM groups WHERE closes_at < ?)`, old);
+    this.ctx.storage.sql.exec(`DELETE FROM groups WHERE closes_at < ?`, old);
   }
 
   releaseRoomSlot(username: string): void {

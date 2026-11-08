@@ -357,8 +357,13 @@ export function CartPanel({ snap, session }: { snap: StoreSnapshot; session: Sto
         <button type="button" onClick={() => session.readCartAloud()}>
           <span aria-hidden="true">🔊 </span>Read my cart aloud
         </button>
-        <p className="hearing">Checkout and delivery come in the next update.</p>
+        <button type="button" onClick={() => session.openOrders()}>
+          <span aria-hidden="true">📦 </span>Your orders
+        </button>
       </div>
+      <button type="button" className="checkout-btn" onClick={() => session.openCheckout()} disabled={lines.length === 0}>
+        Go to checkout →
+      </button>
     </section>
   );
 }

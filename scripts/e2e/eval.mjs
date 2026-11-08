@@ -120,6 +120,16 @@ const CASES = [
     const r = await say("I'm not sure");
     return !r.state.question && JSON.stringify(r.state.cart.lines) === before;
   }],
+  ["checkout by voice places the order after yes", async () => {
+    if (state.cart.lines.length === 0) {
+      await say("add one carton of milk");
+      await say("yes");
+    }
+    const ask = await say("I would like to check out");
+    if (!ask.state.question) return false;
+    const r = await say("yes please");
+    return r.state.cart.lines.length === 0 && /Order V M - /.test(r.turn.reply);
+  }],
   ["nutrition answer uses CNF data", async () => {
     const r = await say("how much sugar is in the granola");
     await pendingAnswer();

@@ -18,7 +18,8 @@ export async function classifyAnswer(model: LanguageModel, signal: AbortSignal, 
   const intro = "You read a shopper's spoken answer to a grocery store assistant's question and say what it means.";
   switch (pending.kind) {
     case "cart_change":
-    case "allergy_confirm": {
+    case "allergy_confirm":
+    case "place_order": {
       const { output } = await generateText({ ...base, output: Output.object({ schema: YesNo }), system: `${intro} It is a yes/no question. ${RULE}` });
       return { kind: output.meaning };
     }

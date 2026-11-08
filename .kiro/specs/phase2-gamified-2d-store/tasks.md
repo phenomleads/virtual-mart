@@ -46,16 +46,16 @@ Each task cites the requirements it covers. Test online, not on localhost (user)
   - [x] 6.6 New color pairs in tokens.css with contrast comments; motion only with prefers-reduced-motion: no-preference
     - _Requirements: 1.3, 11.4_
 
-- [ ] 7. Checkout, orders and group delivery
-  - [ ] 7.1 `/checkout` route: items, delivery, payment (Pay on delivery, Demo card ending 4242), total, Place my order; focus on h1
+- [x] 7. Checkout, orders and group delivery (deploy 7fd7c372, 2026-11-07)
+  - [x] 7.1 `/checkout` route: items, delivery, payment (Pay on delivery, Demo card ending 4242), total, Place my order; focus on h1
     - _Requirements: 8.1-8.5_
-  - [ ] 7.2 `place_order` message and `orders` table in ShopperAgent (30 days); confirmation shown and spoken; Your orders list
+  - [x] 7.2 `place_order` message and `orders` table in ShopperAgent (30 days); confirmation shown and spoken; Your orders list
     - _Requirements: 8.6_
-  - [ ] 7.3 Voice: `place_order` pending question written by code, applied after yes
+  - [x] 7.3 Voice: `place_order` pending question written by code, applied after yes
     - _Requirements: 8.7_
-  - [ ] 7.4 Registry: groups and members tables, open, join, leave, list; expiry by date, no alarm; property test (Property 6)
+  - [x] 7.4 Registry: groups and members tables, open, join, leave, list; expiry by date, no alarm; property test (Property 6)
     - _Requirements: 9.1, 9.2, 9.4, 12.2_
-  - [ ] 7.5 Block party notice when a group opens, gains or loses a member (method from task 1.2)
+  - [x] 7.5 Block party notice when a group opens, gains or loses a member (method from task 1.2)
     - _Requirements: 9.3_
 
 - [ ] 8. Checkpoint: verify, deploy, online tests

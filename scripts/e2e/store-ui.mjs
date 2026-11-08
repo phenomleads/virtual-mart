@@ -30,7 +30,7 @@ try {
   const cartLines = page.locator(".cart-line");
   // Start from an empty cart.
   while ((await cartLines.count()) > 0) {
-    await cartLines.first().getByRole("button", { name: /^Remove / }).click();
+    await cartLines.first().locator(".remove-btn").click();
     await page.waitForTimeout(700);
   }
   const box = await page.locator(".stage").boundingBox();

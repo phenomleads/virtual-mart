@@ -522,6 +522,127 @@
   color: var(--d-on-orange);
 }
 
+/* Checkout and Your orders (columns 2 and 3) */
+.col.wide {
+  grid-column: 2 / 4;
+}
+.screen-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.screen-head h2,
+.col.wide > h2 {
+  font-size: 34px;
+}
+.checkout-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.checkout-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.checkout-items h3,
+.orders-list h3 {
+  font-size: 24px;
+}
+.checkout-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.stage fieldset {
+  border: 2px solid var(--d-edge);
+  border-radius: 14px;
+  padding: 8px 12px 10px;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.stage legend {
+  font-weight: 800;
+  font-size: 22px;
+  padding: 0 6px;
+}
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 19px;
+  padding: 4px 6px;
+  border-radius: 10px;
+}
+.choice:has(input:checked) {
+  outline: 2px solid var(--d-gold-edge);
+  background: var(--d-panel-2);
+}
+.stage input[type="radio"] {
+  display: inline-block;
+  min-width: 0;
+  width: 24px;
+  height: 24px;
+  margin: 2px 0 0;
+  flex: none;
+  accent-color: var(--d-gold);
+}
+.stage .link-btn {
+  justify-self: start;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font-size: 17px;
+  color: var(--d-coupon);
+  text-decoration: underline;
+}
+.stage .checkout-btn:disabled {
+  background: var(--d-panel-2);
+  color: var(--d-muted);
+  border-style: dashed;
+  border-color: var(--d-edge);
+}
+.orders-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.orders-list > li,
+.order {
+  background: var(--d-panel-2);
+  border: 2px solid var(--d-edge);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: grid;
+  gap: 6px;
+  font-size: 20px;
+}
+.orders-list .order {
+  border: 0;
+  padding: 0;
+}
+.order .sub {
+  font-size: 17px;
+  color: var(--d-muted);
+}
+.order-total {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--d-gold);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .stage .add-btn,
   .stage .mic {

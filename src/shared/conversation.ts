@@ -12,7 +12,9 @@ export type Pending =
   | { kind: "cart_change"; change: CartChange; unclear: number }
   | { kind: "choice"; productIds: string[]; quantity: number; unclear: number }
   | { kind: "allergy_question"; unclear: number }
-  | { kind: "allergy_confirm"; allergens: Allergen[]; unclear: number };
+  | { kind: "allergy_confirm"; allergens: Allergen[]; unclear: number }
+  /** Voice checkout (Requirement 8.7): delivered alone, paid on delivery; code places it after a yes. */
+  | { kind: "place_order"; unclear: number };
 
 /** The model's reading of the shopper's answer. "option" is 1-based. */
 export type Answer = { kind: "yes" } | { kind: "no" } | { kind: "option"; option: number } | { kind: "allergies"; allergens: Allergen[] } | { kind: "unclear" };
@@ -24,7 +26,8 @@ export type ShopperState = {
   pending: Pending | null;
 };
 
-export type Transition = { state: ShopperState; reply: string };
+/** `effect` asks the agent to do something only it can do (place the order) after the shopper said yes. */
+export type Transition = { state: ShopperState; reply: string; effect?: "place_order" };
 
 export function allergyList(allergens: readonly Allergen[]): string {
   return allergens.length === 0 ? "no food allergies" : allergens.join(" and ");
@@ -54,6 +57,8 @@ export function questionFor(p: Pending, catalog: Catalog, allergies: readonly Al
       return ALLERGY_QUESTION;
     case "allergy_confirm":
       return `You said: ${allergyList(p.allergens)}. Is that right? Say yes or no.`;
+    case "place_order":
+      return "Place your order now, delivered to you alone for $10.00 and paid when it arrives? For a group delivery with your neighbors, choose Go to checkout instead. Say yes or no.";
   }
 }
 
@@ -103,6 +108,9 @@ export function resolveAnswer(state: ShopperState, answer: Answer, catalog: Cata
       }
       return { state: { ...cleared, allergies: p.allergens }, reply: `Saved: ${allergyList(p.allergens)}. I'll warn you about these. What can I find for you?` };
     }
+    case "place_order":
+      if (answer.kind === "no") return { state: cleared, reply: "Okay, I did not place the order. Your cart is unchanged." };
+      return { state: cleared, reply: "", effect: "place_order" };
   }
 }
 
@@ -111,6 +119,7 @@ function fits(p: Pending, a: Answer): boolean {
   switch (p.kind) {
     case "cart_change":
     case "allergy_confirm":
+    case "place_order":
       return a.kind === "yes" || a.kind === "no";
     case "choice":
       return a.kind === "no" || (a.kind === "option" && a.option >= 1 && a.option <= p.productIds.length);

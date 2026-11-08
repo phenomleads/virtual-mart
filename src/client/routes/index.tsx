@@ -7,6 +7,7 @@ import { setupPass } from "../setup/setup-pass";
 import { StatusAnnouncer } from "../status/StatusAnnouncer";
 import { CartPanel, ProductPanel, TalkPanel } from "../store/components";
 import { Stage } from "../store/stage";
+import { CheckoutScreen, OrdersScreen } from "../store/checkout";
 import { StoreSession } from "../store/store-session";
 import { usePageHeading } from "../use-page-heading";
 
@@ -60,8 +61,14 @@ function StoreView({ session, username }: { session: StoreSession; username: str
         Virtual Mart
       </h1>
       <TalkPanel snap={snap} room={room} session={session} />
-      <ProductPanel snap={snap} session={session} />
-      <CartPanel snap={snap} session={session} />
+      {snap.screen === "store" && (
+        <>
+          <ProductPanel snap={snap} session={session} />
+          <CartPanel snap={snap} session={session} />
+        </>
+      )}
+      {snap.screen === "checkout" && <CheckoutScreen snap={snap} session={session} />}
+      {snap.screen === "orders" && <OrdersScreen snap={snap} session={session} />}
       <footer className="stage-footer">
         <span>
           Signed in as {username}.{" "}

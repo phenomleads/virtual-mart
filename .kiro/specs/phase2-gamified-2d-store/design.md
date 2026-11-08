@@ -119,7 +119,7 @@ New client message on the store socket, validated with zod on the server:
 
 ### Checkout screen and orders (Requirement 8)
 
-- Route `/checkout` (TanStack file route). It uses the same store socket session so the cart is live; focus moves to its `h1`.
+- Checkout is a screen inside the store page (built 2026-11-07), not a separate route: it takes the middle and right columns, the Talk panel stays on the left so F, J and the microphone buttons keep working, and the store socket stays open. Focus moves to its heading.
 - Sections: "Your items" (with + / - / Remove), "Delivery" (alone $10.00, or a Group delivery), "Payment" (Pay on delivery, or Fictional card), "Total", "Place my order".
 - Fictional card: one choice "Demo card ending 4242"; no number field, nothing is stored.
 - `{ type: "place_order", delivery: "alone" | { groupId }, payment: "on_delivery" | "fictional_card" }`: ShopperAgent recomputes totals with `pricing.ts`, stores the order in its SQLite (`orders` table, kept 30 days like the cart), empties the cart, replies with `vm_order` (order number, total, delivery). The page shows and speaks the confirmation.
@@ -132,7 +132,7 @@ Stored in the Registry Durable Object (shared by all shoppers, already sleeps be
 - table `groups(id, opened_by, opened_at, closes_at)` and `group_members(group_id, username, joined_at)`;
 - `openGroup(username, now)`, `joinGroup(id, username, now)`, `leaveGroup(id, username, now)`, `openGroups(now)`;
 - a group is open while `now < closes_at` (30 minutes after opening) and it has fewer than 10 members. Expiry is checked when the table is read; no alarm (Requirement 12.2). Old rows are deleted on the next call, like failed logins.
-- Each shopper's share is `shareFee(1000, members)`, computed when the list is read and again when the order is placed.
+- Each shopper's share is `shareFee(1000, members)` by join order (first members take the leftover cents), computed when the order is placed and again whenever "Your orders" is opened, so a neighbor joining or leaving shows at once. Leaving a group before it closes gives that order its own $10.00 delivery.
 - If a member leaves before the group closes, the share is recomputed for the rest (9.4).
 - Block party notice (9.3): the browser of the shopper who opens or joins a group sends a RealtimeKit broadcast message to the room (`meeting.participants.broadcastMessage`, Core SDK; to verify in the docs before building). Shoppers in the room see "Joan started a group delivery: $10.00 shared, 1 of 10" in the Block party log. Shoppers not in the room see open groups on the Checkout screen.
 

@@ -138,6 +138,17 @@ export class RoomController {
     }
   }
 
+  /** Tells everyone at the block party about a group delivery (no-op when not in the room). */
+  async notify(text: string): Promise<void> {
+    const meeting = this.#meeting;
+    if (!meeting) return;
+    try {
+      await meeting.participants.broadcastMessage("vm_group", { text });
+    } catch {
+      // A missed notice is not an error for the shopper: the group is still listed on the Checkout screen.
+    }
+  }
+
   dispose(): void {
     void this.leave();
     this.#listeners.clear();
@@ -162,6 +173,11 @@ export class RoomController {
     joined.on("audioUpdate", (p: RemoteParticipant) => {
       this.#gate(p);
       this.#renderPeople();
+    });
+    // Group delivery notices (Requirement 9.3): sent by the shopper's own page; everyone in the room, including
+    // the sender, receives them once (realtimekit/collaboration/message-broadcast.mdx).
+    meeting.participants.on("broadcastedMessage", ({ type, payload }: { type: string; payload: Record<string, unknown> }) => {
+      if (type === "vm_group" && typeof payload.text === "string") this.#note(payload.text.slice(0, 300));
     });
     // Final transcript lines from RealtimeKit transcription (Requirement 10.9); kept in this page only.
     meeting.ai.on("transcript", (t) => {

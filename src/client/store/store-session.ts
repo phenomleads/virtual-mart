@@ -7,6 +7,7 @@
 import { VoiceClient } from "agents/voice/client";
 import { couponProducts, searchCatalog, toCatalog, type Allergen, type Catalog, type Product } from "../../shared/catalog";
 import type { CartView, ServerMessage } from "../../shared/protocol";
+import type { DeliveryRequest, GroupView, OrderView, Payment } from "../../shared/orders";
 import { TimerRegistry } from "../../shared/timers";
 import { formatDollars } from "../../shared/money";
 import { api } from "../api";
@@ -49,6 +50,7 @@ export const STAGE_TEXT: Record<Stage, string> = {
 
 export type ConversationLine = { role: "shopper" | "assistant"; text: string };
 export type Tab = "assistant" | "room";
+export type Screen = "store" | "checkout" | "orders";
 /** What the Product_Panel shows: a typed search, the store assistant's last answer, or the coupons. */
 export type Results = { kind: "all" | "search" | "assistant" | "coupons"; title: string; products: Product[] };
 export type StoreSnapshot = {
@@ -69,9 +71,15 @@ export type StoreSnapshot = {
   results: Results;
   allergies: readonly Allergen[];
   couponCount: number;
+  screen: Screen;
+  groups: GroupView[];
+  orders: OrderView[];
+  /** The order placed on the Checkout screen, shown as its confirmation. */
+  placed: OrderView | null;
+  placing: boolean;
 };
 
-const INITIAL: StoreSnapshot = { stage: "connecting", connected: false, started: false, cart: null, question: null, products: [], conversation: [], interim: "", level: 0, error: null, lastModel: null, tab: "assistant", buttonTalk: null, results: { kind: "all", title: "All products", products: [] }, allergies: [], couponCount: 0 };
+const INITIAL: StoreSnapshot = { stage: "connecting", connected: false, started: false, cart: null, question: null, products: [], conversation: [], interim: "", level: 0, error: null, lastModel: null, tab: "assistant", buttonTalk: null, results: { kind: "all", title: "All products", products: [] }, allergies: [], couponCount: 0, screen: "store", groups: [], orders: [], placed: null, placing: false };
 const MAX_CONVERSATION_LINES = 40;
 
 export class StoreSession {
@@ -246,6 +254,43 @@ export class StoreSession {
     const lines = cart.lines.map((l) => `${l.quantity} ${l.shortName}`).join(", ");
     const saved = cart.savingsCents > 0 ? ` Coupons save you ${formatDollars(cart.savingsCents)}.` : "";
     void say(`You have ${lines}.${saved} ${cart.statusLine}`);
+  }
+
+  // ---- Checkout and orders (Requirement 8, 9) ------------------------------------------------------
+  openCheckout(): void {
+    this.#update({ screen: "checkout", placed: null, error: null });
+    if (this.#client.connected) this.#client.sendJSON({ type: "groups_get" });
+  }
+
+  openOrders(): void {
+    this.#update({ screen: "orders", error: null });
+    if (this.#client.connected) this.#client.sendJSON({ type: "orders_get" });
+  }
+
+  backToStore(): void {
+    this.#update({ screen: "store", placed: null });
+  }
+
+  refreshGroups(): void {
+    if (this.#client.connected) this.#client.sendJSON({ type: "groups_get" });
+  }
+
+  placeOrder(delivery: DeliveryRequest, payment: Payment): void {
+    if (!this.#client.connected) {
+      this.#problem("The store is still connecting. Wait a moment and try again.");
+      return;
+    }
+    this.#update({ placing: true, error: null });
+    this.#client.sendJSON({ type: "place_order", delivery, payment });
+  }
+
+  leaveGroup(orderId: string): void {
+    if (this.#client.connected) this.#client.sendJSON({ type: "group_leave", orderId });
+  }
+
+  /** Allergens and other facts for checkout lines (cart lines carry only names and prices). */
+  product(id: string): Product | undefined {
+    return this.#catalog?.get(id);
   }
 
   async #loadCatalog(): Promise<void> {
@@ -546,6 +591,22 @@ export class StoreSession {
       case "vm_status":
         this.announcer.say(msg.text);
         return;
+      case "vm_order":
+        // Voice orders arrive on every tab; the Checkout screen shows its own confirmation.
+        this.#update({ placing: false, placed: this.#snap.screen === "checkout" ? msg.order : this.#snap.placed, orders: [msg.order, ...this.#snap.orders.filter((o) => o.id !== msg.order.id)] });
+        // A voice order is already spoken by the store assistant; a checkout click gets its own spoken line.
+        if (this.#snap.screen === "checkout") {
+          this.announcer.say(msg.spoken);
+          void say(msg.spoken);
+        }
+        if (msg.notice) void this.room.notify(msg.notice);
+        return;
+      case "vm_orders":
+        this.#update({ orders: msg.orders });
+        return;
+      case "vm_groups":
+        this.#update({ groups: msg.groups });
+        return;
       case "vm_turn": {
         this.#timers.clear("after-release");
         const conversation: ConversationLine[] = [...this.#snap.conversation, { role: "shopper", text: msg.heard }, { role: "assistant", text: msg.reply }];
@@ -556,6 +617,12 @@ export class StoreSession {
       case "vm_refused":
         // Closed by the server's idle or hour check: pause, so the page does not reconnect by itself.
         if (msg.reason === "idle" || msg.reason === "connection_expired") return this.#pause(msg.message);
+        if (msg.reason === "order_refused") {
+          this.#update({ placing: false });
+          this.#problem(msg.message);
+          this.refreshGroups();
+          return;
+        }
         this.#endCall();
         this.#problem(msg.message);
         return;
