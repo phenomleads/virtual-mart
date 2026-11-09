@@ -1,7 +1,7 @@
 // Orders and group delivery (phase 2 Requirements 8, 9). Pure: types, totals and the fee share.
 import type { Cart } from "./cart";
 import type { Catalog } from "./catalog";
-import { cartTotals, shareFee } from "./pricing";
+import { cartTotals, hstCents, shareFee } from "./pricing";
 import type { CartLineView } from "./protocol";
 
 export const DELIVERY_FEE_CENTS = 1000; // $10.00, split among a group (PRD01 D82)
@@ -24,19 +24,33 @@ export type Order = {
   itemsCents: number;
   delivery: Delivery;
   deliveryFeeCents: number; // the shopper's share when the order was placed
+  taxCents: number; // HST on items and delivery
   payment: Payment;
   totalCents: number;
 };
 
 /** An order as shown in "Your orders": for an open group, the share as it is now. */
-export type OrderView = Order & { currentFeeCents: number; currentTotalCents: number; groupMembers: number | null; groupOpen: boolean };
+export type OrderView = Order & { currentFeeCents: number; currentTaxCents: number; currentTotalCents: number; groupMembers: number | null; groupOpen: boolean; onItsWay: boolean };
 
 export type GroupView = { id: string; openedBy: string; closesAt: number; members: number; shareIfJoinCents: number };
 
 /** What the order costs: the cart with coupons plus the shopper's delivery share (design Property 5). */
-export function orderTotals(cart: Cart, catalog: Catalog, deliveryFeeCents: number): { itemCount: number; subtotalCents: number; savingsCents: number; itemsCents: number; totalCents: number } {
+export function orderTotals(cart: Cart, catalog: Catalog, deliveryFeeCents: number): { itemCount: number; subtotalCents: number; savingsCents: number; itemsCents: number; taxCents: number; totalCents: number } {
   const t = cartTotals(cart, catalog);
-  return { itemCount: t.itemCount, subtotalCents: t.subtotalCents, savingsCents: t.savingsCents, itemsCents: t.totalCents, totalCents: t.totalCents + deliveryFeeCents };
+  const taxCents = hstCents(t.totalCents + deliveryFeeCents);
+  return { itemCount: t.itemCount, subtotalCents: t.subtotalCents, savingsCents: t.savingsCents, itemsCents: t.totalCents, taxCents, totalCents: t.totalCents + deliveryFeeCents + taxCents };
+}
+
+/** Total for items already worked out plus a (possibly changed) delivery share, with HST. */
+export function totalWithDelivery(itemsCents: number, feeCents: number): { taxCents: number; totalCents: number } {
+  const taxCents = hstCents(itemsCents + feeCents);
+  return { taxCents, totalCents: itemsCents + feeCents + taxCents };
+}
+
+/** Deliveries go out at the end of the day they are ordered (user, 2026-11-08). */
+export const DELIVERY_TIME_TEXT = "by the end of today";
+export function torontoDay(ms: number): string {
+  return new Date(ms).toLocaleDateString("sv-SE", { timeZone: "America/Toronto" });
 }
 
 /** The share of member number `index` (0 = first to join) in a group of `members`. */

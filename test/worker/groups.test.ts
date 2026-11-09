@@ -46,6 +46,13 @@ describe("group deliveries (Requirement 9)", () => {
     );
   });
 
+  it("each new neighbor keeps the group open 30 more minutes (user, 2026-11-08)", async () => {
+    const r = registry();
+    const g = await r.openGroup("anna1234", 0);
+    expect(await r.joinGroup(g.id, "bobby123", GROUP_OPEN_MS - 1)).toMatchObject({ ok: true, closesAt: 2 * GROUP_OPEN_MS - 1 });
+    expect(await r.joinGroup(g.id, "carla123", GROUP_OPEN_MS + 60_000)).toMatchObject({ ok: true, members: 3 });
+  });
+
   it("refuses closed and full groups", async () => {
     const r = registry();
     const g = await r.openGroup("anna1234", 0);

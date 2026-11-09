@@ -4,6 +4,25 @@ Live site: https://virtual-mart.phenomleads.workers.dev. Desktop Chrome. Reload 
 
 Before a VoiceOver test on the Mac: the Chrome DevTools MCP server must be off in Kiro, and Chrome quit (Cmd+Q) and reopened (PRD01 D68).
 
+## Results, run 1 (user, 2026-11-08, 8:45 to 9:10 pm Toronto, username test6nov2310)
+
+| Item | Result | Note |
+|------|--------|------|
+| A1 resize | PASS | |
+| A2 search box | PASS | |
+| A3 F and J in the search box | PASS | |
+| A4 coupons | PASS | |
+| A5 allergy card | PASS | |
+| A6 add to cart | FIXED, RETEST | Status line moved outside the scaled stage (deploy 2939fd5f). Was: FAIL | Cart works, but the screen reader says nothing after a cart change (the status line is in the page; VoiceOver did not speak it) |
+| A7 cart buttons and totals | PASS | Ontario HST 13% line added (retest) |
+| A8 read cart aloud | PASS | |
+| B talking | PASS | Added (retest): on/off announced. Wish was: announce "store assistant on / off" and "block party on / off" to the screen reader too |
+| (found) asking for cheese | FIXED, RETEST | "Do you have cheese?" was ignored twice and worked the third time. Cause: an earlier question was still waiting, so new requests were read as answers to it (see evidence) |
+| (found) "still connecting" message | FIXED, RETEST | "Problem: The store is still connecting" stays on screen after the store connects again |
+| C checkout and orders | PASS (group fee split PENDING) | Added (retest): end-of-day delivery, "on its way" notice. Asked: delivery happens at the end of the day; on the next visit the store assistant should say an order is on its way |
+| D group delivery | PENDING | User note: the 30-minute limits belong to talking and the block party; someone who does not talk must still be able to join a group delivery |
+| E screen readers | PENDING | |
+
 ## A. Store screen
 1. Resize the window (small, wide, tall): the store keeps its shape with dark bars; nothing is stretched.
 2. Search box: type "tomatoes", press Enter: 2 cards. Empty box and Search: all 10 products, 6 per page, "Show the next 4".

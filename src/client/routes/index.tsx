@@ -55,8 +55,10 @@ function StoreView({ session, username }: { session: StoreSession; username: str
   };
 
   return (
-    <Stage>
+    <>
+      {/* Outside the Stage: VoiceOver can skip live updates inside scaled, clipped content (A6, 2026-11-08). */}
       <StatusAnnouncer announcer={session.announcer} />
+      <Stage>
       <h1 ref={heading} tabIndex={-1} className="visually-hidden">
         Virtual Mart
       </h1>
@@ -81,6 +83,7 @@ function StoreView({ session, username }: { session: StoreSession; username: str
           <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>. Brands and prices are fictional to prevent trademark and copyright infringement, per the rules of the competition.
         </span>
       </footer>
-    </Stage>
+      </Stage>
+    </>
   );
 }

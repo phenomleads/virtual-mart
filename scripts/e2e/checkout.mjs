@@ -43,7 +43,7 @@ try {
   await a.getByRole("button", { name: "Go to checkout →" }).click();
   await a.getByRole("heading", { name: "Checkout" }).waitFor();
   check("A: focus moves to the Checkout heading", (await a.evaluate(() => document.activeElement?.textContent)) === "Checkout");
-  check("A: alone costs $2.99 + $10.00", (await a.locator(".checkout-side .totals").innerText()).includes("$12.99"));
+  check("A: alone costs ($2.99 + $10.00) + 13% HST = $14.68", (await a.locator(".checkout-side .totals").innerText()).includes("$14.68"));
   await a.getByLabel(/Start a group delivery/).check();
   await a.getByRole("button", { name: /^Place my order/ }).click();
   const placedA = a.getByRole("heading", { name: /Order VM-\w+ is placed/ });
@@ -58,7 +58,7 @@ try {
   check("B: sees A's group with a $5.00 share", (await join.locator("xpath=..").innerText()).includes("$5.00"));
   await join.check();
   await b.getByLabel("Demo card ending 4242 (no real payment)").check();
-  check("B: total is $2.99 + $5.00", (await b.locator(".checkout-side .totals").innerText()).includes("$7.99"));
+  check("B: total is ($2.99 + $5.00) + 13% HST = $9.03", (await b.locator(".checkout-side .totals").innerText()).includes("$9.03"));
   await b.getByRole("button", { name: /^Place my order/ }).click();
   await b.getByRole("heading", { name: /is placed/ }).waitFor({ timeout: 15_000 });
 

@@ -4,7 +4,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { longDate, type Product } from "../../shared/catalog";
 import { formatDollars } from "../../shared/money";
-import { unitPriceCents } from "../../shared/pricing";
+import { HST_PERCENT, unitPriceCents } from "../../shared/pricing";
 import type { PttKey } from "../push-to-talk/ptt-machine";
 import type { RoomSnapshot } from "../room/room-controller";
 import { OPENING_MESSAGE, STAGE_TEXT, type Stage, type StoreSession, type StoreSnapshot, type Tab } from "./store-session";
@@ -352,8 +352,10 @@ export function CartPanel({ snap, session }: { snap: StoreSnapshot; session: Sto
             <span className="saved">−{formatDollars(cart?.savingsCents ?? 0)}</span>
           </>
         )}
+        <span>Ontario HST {HST_PERCENT}%</span>
+        <span>{formatDollars(cart?.taxCents ?? 0)}</span>
         <span className="big">Total</span>
-        <span className="big">{formatDollars(cart?.totalCents ?? 0)}</span>
+        <span className="big">{formatDollars(cart?.withTaxCents ?? 0)}</span>
       </div>
       <div className="cart-actions">
         <button type="button" onClick={() => session.readCartAloud()}>

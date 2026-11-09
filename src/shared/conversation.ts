@@ -2,7 +2,7 @@
 // The model only classifies the answer (D49); everything here is code. Property 1: the cart changes only
 // when a cart change is pending and the answer is "yes".
 import { applyCartChange, cartItemCount, cartTotalCents, type Cart, type CartChange } from "./cart";
-import { unitPriceCents } from "./pricing";
+import { hstCents, unitPriceCents } from "./pricing";
 import { describeProduct, type Allergen, type Catalog } from "./catalog";
 import { formatDollars } from "./money";
 
@@ -64,7 +64,17 @@ export function questionFor(p: Pending, catalog: Catalog, allergies: readonly Al
 
 export function cartStatusLine(cart: Cart, catalog: Catalog): string {
   const n = cartItemCount(cart);
-  return `Your cart has ${n} item${n === 1 ? "" : "s"}, ${formatDollars(cartTotalCents(cart, catalog))} total.`;
+  const items = cartTotalCents(cart, catalog);
+  return `Your cart has ${n} item${n === 1 ? "" : "s"}, ${formatDollars(items + hstCents(items))} with tax.`;
+}
+
+/**
+ * True when the words are clearly a new request, not an answer to the waiting question (user test
+ * 2026-11-08: "do you have cheese?" was read as an answer twice). Yes, no, option numbers and "add it"
+ * stay answers, so they never match here.
+ */
+export function isNewRequest(text: string): boolean {
+  return /\b(?:do|does)\s+(?:you|they|the store)\s+(?:have|sell|carry|stock)\b|\bhave you got\b|\b(?:looking|searching)\s+for\b|\bshow me\b|\bsearch for\b|\bfind me\b|\bwhat else\b|\bwhere (?:is|are)\b|\bhow much (?:is|are|does)\b|\b(?:any|your)\s+(?:coupons?|deals?|specials?)\b/i.test(text);
 }
 
 /** Applies the shopper's classified answer to whatever is pending. Pure. */

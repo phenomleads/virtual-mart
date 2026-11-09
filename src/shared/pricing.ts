@@ -14,6 +14,15 @@ export function unitSavingsCents(p: Product): number {
   return p.priceCents - unitPriceCents(p);
 }
 
+/**
+ * Ontario HST, 13% (user, 2026-11-08), a demo rate on everything including delivery. Real Ontario groceries
+ * are mostly zero-rated; this is fictional like the brands. Rounded to the nearest cent.
+ */
+export const HST_PERCENT = 13;
+export function hstCents(cents: number): number {
+  return Math.round((cents * HST_PERCENT) / 100);
+}
+
 export type CartTotals = { itemCount: number; subtotalCents: number; savingsCents: number; totalCents: number };
 
 /** Subtotal at full price, coupon savings, and what the shopper pays. Unknown products count as 0. */

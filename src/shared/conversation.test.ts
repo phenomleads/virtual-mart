@@ -76,3 +76,11 @@ describe("Property 4: allergy warning always comes before the question (Requirem
     );
   });
 });
+
+describe("new request while a question waits (user test 2026-11-08)", () => {
+  it("treats product questions as new requests and answers as answers", async () => {
+    const { isNewRequest } = await import("./conversation");
+    for (const s of ["do you have cheese", "Do you sell eggs?", "show me the bread", "I'm looking for milk", "any coupons today"]) expect(isNewRequest(s)).toBe(true);
+    for (const s of ["yes", "no thanks", "the second one", "add it", "yeah sure, go ahead", "I have no allergies", "milk"]) expect(isNewRequest(s)).toBe(false);
+  });
+});

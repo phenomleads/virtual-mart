@@ -67,8 +67,12 @@ export function toCatalog(products: readonly Product[]): Catalog {
 }
 
 /** Keyword search in code (D28: 0.02-0.16 ms for 10 products, no search engine needed). */
+// Words that never name a product: amounts and request words. "add two roma tomatoes" matched the milk's
+// keyword "two percent" through "two" (live test 2026-11-08).
+const NOT_PRODUCT_WORDS = new Set(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "add", "the", "and", "some", "please", "want", "like", "have", "you", "any", "need", "get", "buy", "more", "with", "for", "can", "would", "could", "show", "find", "looking", "sell", "carry", "much", "how", "what", "are", "does"]);
+
 export function searchCatalog(catalog: Catalog, query: string): Product[] {
-  const words = query.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2);
+  const words = query.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 2 && !NOT_PRODUCT_WORDS.has(w));
   if (words.length === 0) return [];
   return [...catalog.values()].filter((p) =>
     words.some((w) => p.keywords.some((k) => k === w || k.startsWith(w) || w.startsWith(k)) || p.name.toLowerCase().split(/\s+/).includes(w)),

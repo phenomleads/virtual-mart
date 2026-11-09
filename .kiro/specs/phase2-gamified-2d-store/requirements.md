@@ -131,6 +131,11 @@ Supported platform (unchanged): desktop Chrome on Windows or macOS; VoiceOver (m
 6. WHEN the shopper places the order, THE Virtual_Mart SHALL confirm it by text and speech (order number, total, delivery choice), empty the cart, and add the order to "Your orders", kept 30 days (P2-Q6).
 7. THE store assistant SHALL be able to read the order summary and place the order after a spoken yes.
 
+### Requirement 8b: Tax and delivery time (user, 2026-11-08, PRD01 D89)
+
+1. THE Cart_Panel and Checkout_Screen SHALL show Ontario HST at 13% on items (and on delivery at checkout) as its own line; this is a demo rate.
+2. THE order confirmation SHALL say the order is delivered by the end of the day; on the next visit that day, THE store assistant's first reply SHALL say the order is on its way, and "Your orders" SHALL show "On its way".
+
 ### Requirement 9: Group_Delivery (D79)
 
 **User Story:** As a shopper, I want to invite my neighbors to share one delivery, so that we each pay a smaller fee. This is the reason the block party exists (user, 2026-11-07).
@@ -140,7 +145,7 @@ Supported platform (unchanged): desktop Chrome on Windows or macOS; VoiceOver (m
 1. THE Virtual_Mart SHALL let a shopper start a Group_Delivery or join an open one.
 2. THE Virtual_Mart SHALL split a $10.00 delivery fee equally among the shoppers in a Group_Delivery (at most 10) and show each shopper's share ("$2.50 each with 4 neighbors").
 3. THE Virtual_Mart SHALL tell shoppers in the block party when a Group_Delivery opens, gains a member, or closes.
-4. A Group_Delivery SHALL stay open 30 minutes after it starts and take at most 10 members; IF a member leaves before it closes, THEN THE Virtual_Mart SHALL share the fee again among the rest (P2-Q5).
+4. A Group_Delivery SHALL take new members for 30 minutes after it starts, and for 30 more minutes after each new member joins (user, 2026-11-08); membership never depends on talking or the block party; it takes at most 10 members; IF a member leaves before it closes, THEN THE Virtual_Mart SHALL share the fee again among the rest (P2-Q5).
 
 ### Requirement 10: Product pictures and catalog (D71, D80)
 

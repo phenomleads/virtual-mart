@@ -23,7 +23,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export type CartLineView = { productId: string; name: string; shortName: string; brand: string; sizeText: string; unit: string; image: string | null; quantity: number; priceCents: number; unitPriceCents: number; savedCents: number; lineTotalCents: number };
-export type CartView = { lines: CartLineView[]; itemCount: number; subtotalCents: number; savingsCents: number; totalCents: number; statusLine: string };
+/** totalCents is items after coupons; taxCents is HST on it; withTaxCents is what the items cost. */
+export type CartView = { lines: CartLineView[]; itemCount: number; subtotalCents: number; savingsCents: number; totalCents: number; taxCents: number; withTaxCents: number; statusLine: string };
 
 export type ServerMessage =
   | { type: "vm_state"; cart: CartView; allergies: Allergen[] | null; question: string | null }

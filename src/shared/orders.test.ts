@@ -6,7 +6,7 @@ import { cartTotals } from "./pricing";
 import { TEST_CATALOG, TEST_PRODUCTS } from "./test-catalog";
 
 describe("orders", () => {
-  it("Property 5: order total = cart total + delivery share, for any cart and group size", () => {
+  it("Property 5: order total = cart total + delivery share + 13% HST, for any cart and group size", () => {
     fc.assert(
       fc.property(
         fc.array(fc.record({ productId: fc.constantFrom(...TEST_PRODUCTS.map((p) => p.id)), quantity: fc.integer({ min: 1, max: 20 }) }), { maxLength: 6 }),
@@ -14,7 +14,10 @@ describe("orders", () => {
         (cart, members) => {
           const shares = Array.from({ length: members }, (_, i) => memberShare(i, members));
           expect(shares.reduce((a, b) => a + b, 0)).toBe(DELIVERY_FEE_CENTS);
-          for (const share of shares) expect(orderTotals(cart, TEST_CATALOG, share).totalCents).toBe(cartTotals(cart, TEST_CATALOG).totalCents + share);
+          for (const share of shares) {
+            const base = cartTotals(cart, TEST_CATALOG).totalCents + share;
+            expect(orderTotals(cart, TEST_CATALOG, share).totalCents).toBe(base + Math.round((base * 13) / 100));
+          }
         },
       ),
     );

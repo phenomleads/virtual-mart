@@ -92,12 +92,16 @@ export class Registry extends DurableObject<Env> {
     const g = sql.exec<{ closes_at: number }>(`SELECT closes_at FROM groups WHERE id = ?`, id).toArray()[0];
     if (!g || now >= g.closes_at) return { ok: false, reason: "closed" };
     const names = this.#members(id);
+    let closesAt = g.closes_at;
     if (!names.includes(username)) {
       if (names.length >= GROUP_MAX_MEMBERS) return { ok: false, reason: "full" };
       sql.exec(`INSERT INTO group_members (group_id, username, joined_at) VALUES (?, ?, ?)`, id, username, now);
       names.push(username);
+      // Each new neighbor keeps the group open for another 30 minutes (user, 2026-11-08, option a).
+      closesAt = now + GROUP_OPEN_MS;
+      sql.exec(`UPDATE groups SET closes_at = ? WHERE id = ?`, closesAt, id);
     }
-    return { ok: true, closesAt: g.closes_at, members: names.length, index: names.indexOf(username) };
+    return { ok: true, closesAt, members: names.length, index: names.indexOf(username) };
   }
 
   /** Leaves a group before it closes; the fee is shared again among the rest (Requirement 9.4). */

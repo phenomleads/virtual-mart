@@ -27,6 +27,11 @@ export const IDLE_PAUSE_MS = 30 * 60 * 1000; // no key press or click for 30 min
 const IDLE_TEXT = "You were away for 30 minutes, so Virtual Mart paused. Press any key to come back.";
 const HOUR_TEXT = "You've been in the store for an hour, so Virtual Mart paused. Press any key to keep shopping.";
 const MAX_FAILED_CONNECTS = 5;
+const STILL_CONNECTING = "The store is still connecting. Wait a moment and try again.";
+const HOLD_STILL_CONNECTING = "The store is still connecting. Wait a moment and hold F again.";
+const LOST = "Lost the connection to the store. Hold F to try again.";
+/** Problems that are only about the connection: cleared as soon as the store is connected again. */
+const CONNECTION_PROBLEMS = new Set([STILL_CONNECTING, HOLD_STILL_CONNECTING, LOST]);
 
 /** Spoken and shown when the store opens (user, 2026-11-06). */
 export const OPENING_MESSAGE = "To speak to the store assistant, press and hold F. Remember to release the F key when you're done speaking. To talk with your friends and neighbors at the block party, press and hold J.";
@@ -229,7 +234,7 @@ export class StoreSession {
   /** Cart buttons change the cart at once; the server answers with one status line (Requirement 7.3). */
   setQuantity(productId: string, quantity: number): void {
     if (!this.#client.connected) {
-      this.#problem("The store is still connecting. Wait a moment and try again.");
+      this.#problem(STILL_CONNECTING);
       return;
     }
     this.#client.sendJSON({ type: "cart_set", productId, quantity: Math.max(0, Math.min(20, quantity)) });
@@ -277,7 +282,7 @@ export class StoreSession {
 
   placeOrder(delivery: DeliveryRequest, payment: Payment): void {
     if (!this.#client.connected) {
-      this.#problem("The store is still connecting. Wait a moment and try again.");
+      this.#problem(STILL_CONNECTING);
       return;
     }
     this.#update({ placing: true, error: null });
@@ -336,7 +341,7 @@ export class StoreSession {
       return;
     }
     if (!this.#client.connected) {
-      this.#problem("The store is still connecting. Wait a moment and hold F again."); // 11.6: no call opened
+      this.#problem(HOLD_STILL_CONNECTING); // 11.6: no call opened
       return;
     }
     if (Date.now() - this.#connectedAt > CONNECTION_MAX_MS) {
@@ -344,6 +349,7 @@ export class StoreSession {
       return;
     }
     this.#holding = true;
+    this.announcer.say("Store assistant on.");
     this.announcer.beginQuiet();
     // Holding F while the assistant speaks stops the reply (D50): end that call; a new one opens below.
     if (this.#client.status === "speaking") this.#endCall();
@@ -369,6 +375,7 @@ export class StoreSession {
       return;
     }
     this.#roomHolding = true;
+    this.announcer.say("Block party on.");
     this.announcer.beginQuiet();
     // No block party while the store assistant speaks (10.6): holding J stops the reply.
     if (this.#client.status === "speaking") this.#endCall();
@@ -396,6 +403,7 @@ export class StoreSession {
 
   #afterRoomHold(): void {
     this.announcer.endQuiet(null);
+    this.announcer.say("Block party off.");
     if (this.#snap.stage === "room-joining" || this.#snap.stage === "room-talking") this.#setStage("ready");
   }
 
@@ -412,6 +420,7 @@ export class StoreSession {
     if (this.#mode === "hold") this.#client.sendJSON({ type: "ptt_up" });
     this.#setStage("transcribing");
     this.announcer.endQuiet(null);
+    this.announcer.say("Store assistant off. Turning your words into text.");
     this.#timers.once("after-release", AFTER_RELEASE_MS, () => {
       this.#endCall();
       this.#problem("I didn't get an answer in time. Hold F and try again.");
@@ -420,6 +429,7 @@ export class StoreSession {
 
   #afterHoldEnded(): void {
     this.announcer.endQuiet(null);
+    this.announcer.say("Store assistant off.");
     if (this.#snap.stage === "opening" || this.#snap.stage === "recording") this.#setStage("ready");
   }
 
@@ -430,7 +440,7 @@ export class StoreSession {
     await this.#client.startCall();
     if (!this.#client.connected || this.#client.error) {
       this.#inCall = false;
-      this.#problem(this.#client.error ? `${this.#client.error}. Hold F to try again.` : "Lost the connection to the store. Hold F to try again.");
+      this.#problem(this.#client.error ? `${this.#client.error}. Hold F to try again.` : LOST);
       this.#setStage(this.#client.connected ? "ready" : "offline");
       return false;
     }
@@ -531,7 +541,10 @@ export class StoreSession {
     });
     c.addEventListener("connectionchange", (connected) => {
       this.#update({ connected });
-      if (connected) this.#failedConnects = 0;
+      if (connected) {
+        this.#failedConnects = 0;
+        if (this.#snap.error && CONNECTION_PROBLEMS.has(this.#snap.error)) this.#update({ error: null });
+      }
       if (!connected) {
         this.#inCall = false;
         this.#setStage(document.hidden ? "offline" : "connecting");

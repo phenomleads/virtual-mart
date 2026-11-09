@@ -3,7 +3,8 @@
 // focus moves to the screen's heading (VA-R4). No real payment: pay on delivery or a demo card (D79).
 import { useEffect, useRef, useState } from "react";
 import { formatDollars } from "../../shared/money";
-import { DELIVERY_FEE_CENTS, torontoTime, type DeliveryRequest, type OrderView, type Payment } from "../../shared/orders";
+import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, totalWithDelivery, torontoTime, type DeliveryRequest, type OrderView, type Payment } from "../../shared/orders";
+import { HST_PERCENT } from "../../shared/pricing";
 import type { StoreSession, StoreSnapshot } from "./store-session";
 
 const picture = (file: string | null) => (file ? `/products/${file}` : undefined);
@@ -30,6 +31,7 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
   // A group that closed or filled since it was listed falls back to "alone" in the choice.
   const choice = delivery.startsWith("join:") && !chosenGroup ? "alone" : delivery;
   const fee = chosenGroup ? chosenGroup.shareIfJoinCents : DELIVERY_FEE_CENTS;
+  const due = totalWithDelivery(cart?.totalCents ?? 0, fee);
   const request: DeliveryRequest = choice === "alone" ? { kind: "alone" } : choice === "new_group" ? { kind: "new_group" } : { kind: "join", groupId: choice.slice(5) };
 
   if (snap.placed) return <Placed key={snap.placed.id} order={snap.placed} session={session} />;
@@ -134,11 +136,14 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
               )}
               <span>Delivery{choice === "alone" ? "" : " (your share)"}</span>
               <span>{formatDollars(fee)}</span>
+              <span>Ontario HST {HST_PERCENT}%</span>
+              <span>{formatDollars(due.taxCents)}</span>
               <span className="big">Total</span>
-              <span className="big">{formatDollars((cart?.totalCents ?? 0) + fee)}</span>
+              <span className="big">{formatDollars(due.totalCents)}</span>
             </div>
+            <p className="hearing">Delivered {DELIVERY_TIME_TEXT}.</p>
             <button type="button" className="checkout-btn" disabled={snap.placing} onClick={() => session.placeOrder(request, payment)}>
-              {snap.placing ? "Placing your order..." : `Place my order: ${formatDollars((cart?.totalCents ?? 0) + fee)}`}
+              {snap.placing ? "Placing your order..." : `Place my order: ${formatDollars(due.totalCents)}`}
             </button>
           </div>
         </div>
@@ -181,8 +186,11 @@ function OrderSummary({ order, session }: { order: OrderView; session: StoreSess
           ? `Group delivery, ${order.groupMembers ?? 1} of 10 neighbors. ${order.groupOpen ? `Open until ${torontoTime(group.closesAt)}; your share is ${formatDollars(order.currentFeeCents)} now and gets smaller as neighbors join.` : `Closed; your share is ${formatDollars(order.currentFeeCents)}.`}`
           : `To you alone, ${formatDollars(order.currentFeeCents)}.`}
       </p>
+      <p>
+        <strong>Status:</strong> {order.onItsWay ? `On its way, delivered ${DELIVERY_TIME_TEXT}.` : "Delivered."}
+      </p>
       <p className="order-total">
-        Total {formatDollars(order.currentTotalCents)}
+        Total {formatDollars(order.currentTotalCents)} with {formatDollars(order.currentTaxCents)} HST
         {order.savingsCents > 0 ? ` (coupons saved ${formatDollars(order.savingsCents)})` : ""}
       </p>
       {session && group && order.groupOpen && (

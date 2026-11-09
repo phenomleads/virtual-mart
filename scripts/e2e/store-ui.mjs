@@ -48,7 +48,7 @@ try {
   await page.getByRole("button", { name: "Add one Roma Tomatoes" }).click();
   await page.waitForFunction(() => document.querySelector(".cart-line .n")?.textContent?.includes("2"), null, { timeout: 10_000 });
   const totals = await page.locator(".totals").innerText();
-  check("cart shows 2 Roma with coupon savings ($6.98 - $1.00 = $5.98)", totals.includes("$6.98") && totals.includes("$1.00") && totals.includes("$5.98"));
+  check("cart shows 2 Roma with coupon savings and HST ($6.98 - $1.00 = $5.98, + $0.78 = $6.76)", totals.includes("$6.98") && totals.includes("$1.00") && totals.includes("$0.78") && totals.includes("$6.76"));
   const status = await page.locator('[role="status"]').innerText();
   check("one status line for the screen reader", /Roma Tomatoes: 2\. Your cart has 2 items/.test(status));
   await page.getByRole("button", { name: "Remove one Roma Tomatoes" }).click();

@@ -7,10 +7,10 @@ import { Agent, type Connection, type ConnectionContext } from "agents";
 import { withVoice, WorkersAIFluxSTT, WorkersAITTS, type VoiceTurnContext } from "agents/voice";
 import { applyCartChange, cartItemCount } from "../shared/cart";
 import { formatDollars } from "../shared/money";
-import { cartTotals, unitPriceCents } from "../shared/pricing";
-import { DELIVERY_FEE_CENTS, isOrderRequest, MAX_ORDERS_KEPT, memberShare, orderTotals, ORDER_RETENTION_MS, torontoTime, type DeliveryRequest, type Order, type OrderView, type Payment } from "../shared/orders";
+import { cartTotals, hstCents, unitPriceCents } from "../shared/pricing";
+import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, isOrderRequest, torontoDay, totalWithDelivery, MAX_ORDERS_KEPT, memberShare, orderTotals, ORDER_RETENTION_MS, torontoTime, type DeliveryRequest, type Order, type OrderView, type Payment } from "../shared/orders";
 import { ALLERGENS, normalizeAllergens, type Catalog, type Product } from "../shared/catalog";
-import { ALLERGY_QUESTION, cartStatusLine, questionFor, resolveAnswer, type ShopperState } from "../shared/conversation";
+import { ALLERGY_QUESTION, cartStatusLine, isNewRequest, questionFor, resolveAnswer, type ShopperState } from "../shared/conversation";
 import { ClientMessage, type CartView, type ServerMessage } from "../shared/protocol";
 import { rewriteForSpeech } from "../shared/speech-rewriter";
 import { TimerRegistry } from "../shared/timers";
@@ -37,13 +37,13 @@ const HOUR_MESSAGE = "You've been in the store for an hour, so Virtual Mart paus
 const TOO_MANY = "That's a lot of questions for one hour. Please take a short break and try again.";
 
 export type RoomRecord = { participantId: string | null; hourStart: number; joins: number; capScheduleId: string | null };
-export type ShopperRecord = ShopperState & { orders: Order[]; lastSeenAt: number; lastActiveAt: number; idleCheckIds: string[]; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord };
+export type ShopperRecord = ShopperState & { orders: Order[]; orderNoticeDay: string; lastSeenAt: number; lastActiveAt: number; idleCheckIds: string[]; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord };
 export const MAX_ROOM_JOINS_PER_HOUR = 60; // Requirement 1.6
 export const ROOM_SERVER_CAP_S = 20 * 60; // Requirement 14.5: server ends a room visit after 20 minutes
 type ConnState = { connectedAt: number; mode: "hold" | "flux" };
 type Hold = { holding: boolean; parts: string[] };
 
-const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, orders: [], lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: { participantId: null, hourStart: 0, joins: 0, capScheduleId: null } };
+const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, orders: [], orderNoticeDay: "", lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: { participantId: null, hourStart: 0, joins: 0, capScheduleId: null } };
 const HISTORY_MESSAGES = 6; // enough for "add one" after a question; less means fewer stale answers copied
 // Code-written failure lines are kept out of the model's history: models copied them into later answers
 // (2026-11-06: after one apology, every reply started "I am sorry, I am having trouble").
@@ -56,6 +56,8 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   #catalog: Catalog | null = null;
   readonly #timers = new TimerRegistry();
   readonly #holds = new Map<string, Hold>();
+  /** "Your order is on its way" line spoken before this turn's reply, if any. */
+  #turnNotice = "";
 
   override async onStart(): Promise<void> {
     // Requirement 1.8: after 30 days without a visit, cart, allergies and conversation go together.
@@ -245,10 +247,36 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   // Decides the reply. Order: answer to a pending question (model reads it, code applies it) ->
   // allergy question on first contact (17.1) -> cart read-out in code -> model turn, which speaks
   // "Let me check." before the model call so the shopper hears something at once (D27, 7.2).
+  /** Once a day, the first reply mentions an order placed today that is on its way (user, 2026-11-08). */
+  #onItsWayNotice(): string {
+    const today = torontoDay(Date.now());
+    if (this.state.orderNoticeDay === today) return "";
+    const todays = (this.state.orders ?? []).filter((o) => torontoDay(o.placedAt) === today);
+    const last = todays[0];
+    if (!last) return "";
+    this.setState({ ...this.state, orderNoticeDay: today });
+    const which = todays.length === 1 ? `Your order ${last.id.split("").join(" ")} is` : `Your ${todays.length} orders from today are`;
+    return `${which} on its way and will be delivered ${DELIVERY_TIME_TEXT}. `;
+  }
+
   async *#decide(text: string, history: History, catalog: Catalog, signal: AbortSignal): AsyncGenerator<string> {
-    const state = this.state;
+    const notice = this.#onItsWayNotice();
+    this.#turnNotice = notice; // shown at the start of this turn's reply text too (#finish)
+    if (notice) yield notice;
+    let state = this.state;
     const allergies = state.allergies ?? [];
     try {
+      // A clear new request replaces a waiting cart question; the allergy question is asked again first,
+      // without counting the request as an unclear answer.
+      if (state.pending && (isNewRequest(text) || isOrderRequest(text) || isCartQuestion(text))) {
+        if (state.pending.kind === "allergy_question" || state.pending.kind === "allergy_confirm") {
+          const reply = `First I need one answer, then ask me again. ${questionFor(state.pending, catalog, allergies)}`;
+          this.#finish(text, state, reply, "none (code)", []);
+          yield reply;
+          return;
+        }
+        state = { ...state, pending: null };
+      }
       if (state.pending) {
         const pending = state.pending;
         const question = questionFor(pending, catalog, allergies);
@@ -298,7 +326,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     }
   }
 
-  #finish(heard: string, next: ShopperState, reply: string, model: string, shown: Product[]): void {
+  #finish(heard: string, next: ShopperState, said: string, model: string, shown: Product[]): void {
+    const reply = `${this.#turnNotice}${said}`;
+    this.#turnNotice = "";
     const recentProductIds = shown.length ? shown.map((p) => p.id) : this.state.recentProductIds;
     this.setState({ ...this.state, cart: next.cart, allergies: next.allergies, pending: next.pending, recentProductIds });
     this.#broadcast(this.#stateMessage());
@@ -403,8 +433,8 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     this.#broadcast(this.#stateMessage());
     const paid = payment === "on_delivery" ? "paid when it arrives" : "paid with the demo card";
     const how = delivery.kind === "alone" ? "delivered to you alone" : `in a group delivery that takes neighbors until ${torontoTime(delivery.closesAt)}; your delivery share is ${formatDollars(fee)} now and gets smaller as neighbors join`;
-    const spoken = `Thank you. Order ${order.id.split("").join(" ")} is placed: ${totals.itemCount} item${totals.itemCount === 1 ? "" : "s"}, ${formatDollars(order.totalCents)} total, ${how}, ${paid}.`;
-    return { ok: true, view: { ...order, currentFeeCents: fee, currentTotalCents: order.totalCents, groupMembers: members, groupOpen: delivery.kind === "group" }, spoken, notice };
+    const spoken = `Thank you. Order ${order.id.split("").join(" ")} is placed: ${totals.itemCount} item${totals.itemCount === 1 ? "" : "s"}, ${formatDollars(order.totalCents)} with tax, ${how}, ${paid}. It will be delivered ${DELIVERY_TIME_TEXT}.`;
+    return { ok: true, view: { ...order, currentFeeCents: fee, currentTaxCents: order.taxCents, currentTotalCents: order.totalCents, groupMembers: members, groupOpen: delivery.kind === "group", onItsWay: true }, spoken, notice };
   }
 
   async #checkout(connection: Connection, request: DeliveryRequest, payment: Payment): Promise<void> {
@@ -424,7 +454,8 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     return orders.map((o) => {
       const g = o.delivery.kind === "group" ? shares[o.delivery.groupId] : undefined;
       const fee = g?.shareCents ?? o.deliveryFeeCents;
-      return { ...o, currentFeeCents: fee, currentTotalCents: o.itemsCents + fee, groupMembers: g?.members ?? null, groupOpen: g?.open ?? false };
+      const now = totalWithDelivery(o.itemsCents, fee);
+      return { ...o, taxCents: o.taxCents ?? 0, currentFeeCents: fee, currentTaxCents: now.taxCents, currentTotalCents: now.totalCents, groupMembers: g?.members ?? null, groupOpen: g?.open ?? false, onItsWay: torontoDay(o.placedAt) === torontoDay(Date.now()) };
     });
   }
 
@@ -446,7 +477,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
       this.#send(connection, { type: "vm_status", text: "That group delivery has already closed, so your order stays in it." });
       return;
     }
-    const alone: Order = { ...order, delivery: { kind: "alone" }, deliveryFeeCents: DELIVERY_FEE_CENTS, totalCents: order.itemsCents + DELIVERY_FEE_CENTS };
+    const alone: Order = { ...order, delivery: { kind: "alone" }, deliveryFeeCents: DELIVERY_FEE_CENTS, ...totalWithDelivery(order.itemsCents, DELIVERY_FEE_CENTS) };
     this.setState({ ...this.state, orders: (this.state.orders ?? []).map((o) => (o.id === orderId ? alone : o)) });
     this.#send(connection, { type: "vm_status", text: `You left the group delivery. Order ${orderId} now has its own delivery for $10.00.` });
     await this.#sendOrders(connection);
@@ -499,7 +530,8 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
       return { productId: l.productId, name: p?.name ?? l.productId, shortName: p?.shortName ?? l.productId, brand: p?.brand ?? "", sizeText: p?.sizeText ?? "", unit: p?.unit ?? "each", image: p?.image ?? null, quantity: l.quantity, priceCents: price, unitPriceCents: unit, savedCents: (price - unit) * l.quantity, lineTotalCents: unit * l.quantity };
     });
     const totals = catalog ? cartTotals(this.state.cart, catalog) : { itemCount: cartItemCount(this.state.cart), subtotalCents: 0, savingsCents: 0, totalCents: 0 };
-    return { lines, ...totals, statusLine: catalog ? cartStatusLine(this.state.cart, catalog) : "" };
+    const taxCents = hstCents(totals.totalCents);
+    return { lines, ...totals, taxCents, withTaxCents: totals.totalCents + taxCents, statusLine: catalog ? cartStatusLine(this.state.cart, catalog) : "" };
   }
 
   #stateMessage(): ServerMessage {
