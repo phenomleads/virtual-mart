@@ -66,4 +66,6 @@ Each task cites the requirements it covers. Test online, not on localhost (user)
   - [ ] 8.3 (checklist written: e2e-checklist.md; waiting for the user's run) Phase 2 checklist for the user (VoiceOver on macOS, NVDA on Windows, two laptops for group delivery)
     - _Requirements: 11.3_
 
+- [ ] 10. PROPOSED (not approved yet): three fixed rooms replace open group deliveries (PRD01 D90); dashboard and family viewers (D91, D92) planned as their own spec
+
 - [ ] 9. Final checkpoint: PRD01, ADRs, evidence and both specs up to date; ask the user to review
