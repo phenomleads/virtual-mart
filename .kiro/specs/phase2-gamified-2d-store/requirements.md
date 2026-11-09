@@ -203,14 +203,14 @@ Motivation for the Block party (user, 2026-11-07): it is for friends and neighbo
 | P2-Q5 | Group_Delivery rules: fee amount, how long a group stays open, maximum members, what happens when someone leaves; does it have to be people in the block party? | Requirement 9 cannot be designed without it |
 | P2-Q6 | Does the order need to exist after checkout (an order history), or only the confirmation? | Storage design |
 
-## Addendum A (DRAFT, 2026-11-08): neighborhood rooms replace open group deliveries (PRD01 D90)
+## Addendum A (2026-11-08, approved; built and live 2026-11-09): neighborhood rooms replace open group deliveries (PRD01 D90, D92)
 
-Not approved for building yet. Replaces Requirement 9 when approved.
+Replaces Requirement 9. The user approved the plan ("just implement code now"); design and tasks: Addendum A in design.md and tasks.md.
 
 Decided by the user:
 1. Four fixed rooms, each with its own Block party voice chat: Toronto Downtown, Toronto North, Toronto West, Toronto East. Reason: a store sets its own delivery areas so one bulk delivery per area is cost-efficient for owner and customers.
 2. A room's 1-hour clock starts when the first person enters; everyone in and outside the room sees the time left.
-3. At most 10 people per room. Entering holds a place for that room's hour.
+3. At most 5 people per room (user, 2026-11-08; was 10). Entering holds a place for that room's hour.
 4. A room takes no new people when less than 10 minutes are left; the shopper is told when it reopens.
 5. At the end of the hour, the orders placed in the room in that hour go to the store together; the $10.00 delivery fee is split equally among them. Until then each checked-out shopper sees "your share now" and the time it becomes final.
 6. A shopper who has not checked out when the hour ends is removed from the room; their cart is kept; they must enter a room again (a new hour) to share a delivery.
@@ -230,4 +230,12 @@ Answers (user, 2026-11-08):
 18. The room picker is on the dashboard (D92, built in the same round). Later: also in the Block party tab.
 19. Limits are tested against one room; all rooms full is not tested.
 20. Voice limit in a room (user, 2026-11-08): until the room's hour ends instead of 20 minutes; the 10-minute "no J" leave stays (they stay in the room; J brings them back).
-21. Live transcription cost (measured 2026-11-08): billed for every connected minute even with the microphone muted, $0.0184 per participant-minute; decision OPEN (see PRD01 D93).
+21. Live transcription cost (measured 2026-11-08): billed for every connected minute even with the microphone muted, $0.0184 per participant-minute. Decided by the user: keep live transcription (PRD01 D93).
+
+Added while building (2026-11-08 and 11-09):
+22. Shared room log (user: keep it on the server and reconcile): each page sends only the lines its own shopper said; the server tags each line with the session's username and keeps it for the room's hour (at most 500 lines, deleted 1 day after the hour). A page loads the log when it opens, reconnects or shows the Block party tab, and merges it with what it heard.
+23. Dashboard (D92): the page after sign-in, with the rooms (clock, head count, Enter, Move, Leave), past orders with the room share, allergy checkboxes and New order. The store's own orders screen is removed; the store links to the dashboard.
+24. A room's hour ends on the whole minute (59 to 60 minutes after the first person entered), so every time shown or spoken is exact.
+25. Voice checkout: in a room and not checked out yet, "check out" asks to place the order shared with that room's neighbors; otherwise delivered alone. Deliver alone is also on the Checkout screen.
+26. A shopper who checked out in a room cannot enter another room until that hour ends (the place is held).
+27. The browser leaves the voice chat when the room's hour ends and after 10 minutes without J; the server removes the shopper from the voice chat at the room's end, and at once when the shopper leaves or changes rooms.

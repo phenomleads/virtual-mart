@@ -34,7 +34,7 @@ function LoginPage() {
       setError(result.message);
       return;
     }
-    await navigate({ to: "/setup" });
+    await navigate({ to: "/dashboard" }); // rooms, orders and allergies; New order goes to the store (D92)
   }
 
   return (

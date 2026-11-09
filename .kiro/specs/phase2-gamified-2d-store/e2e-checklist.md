@@ -41,20 +41,27 @@ Before a VoiceOver test on the Mac: the Chrome DevTools MCP server must be off i
 5. Leave the gold microphone on for 30 seconds: it turns off and sends by itself.
 6. You hear the block party only while J is held or the blue microphone is on.
 
-## C. Checkout and orders
-1. "Go to checkout": a new screen with the heading Checkout; focus is on it; the Talk panel stays on the left.
-2. Change quantities on the Checkout screen; Remove an item.
-3. Deliver alone, pay on delivery, Place my order: confirmation shown and spoken, cart empty.
-4. Your orders: the order is there with date, items, delivery and total.
-5. Voice: add something, then say "I'd like to check out", then "yes": the order is placed and appears in Your orders.
-6. Voice: say "check out", then "no": nothing changes.
+## C. Checkout and orders (not in a room)
+1. Sign in: the dashboard opens (rooms, Your orders, Your food allergies, New order). Change an allergy and save: the line "Allergies saved" is shown and read.
+2. New order: the microphone check, then the store. "Go to checkout": a new screen with the heading Checkout; focus is on it; the Talk panel stays on the left.
+3. Change quantities on the Checkout screen; Remove an item.
+4. Only "Deliver to me alone: $10.00" is offered, with a note to enter a room on the dashboard. Place my order: confirmation shown and spoken, cart empty.
+5. Dashboard (link at the bottom of the store): the order is there with date, items, delivery, "On its way" and total.
+6. Voice: add something, then say "I'd like to check out", then "yes": the order is placed and appears on the dashboard.
+7. Voice: say "check out", then "no": nothing changes.
+8. Hold J: "Choose a room first to talk with your neighbors."
 
-## D. Group delivery (two laptops, two names)
-1. Laptop 1: both at the block party (hold J once). Laptop 1 checks out with "Start a group delivery". Laptop 2's block party log shows "... started a group delivery".
-2. Laptop 2: Checkout lists "Join ...'s group: 1 of 10 neighbors, ..., your share $5.00". Join it and place the order.
-3. Laptop 1: Your orders shows "2 of 10 neighbors" and a $5.00 share.
-4. Laptop 2: Your orders, "Leave the group delivery": its order becomes $10.00 alone; laptop 1 is back to $10.00 after reopening Your orders.
-5. After 30 minutes the group no longer appears on Checkout.
+## D. Neighborhood rooms (two laptops, two names, same room)
+1. Laptop 1, dashboard: the 4 Toronto rooms. Enter Toronto West: "You are in Toronto West until ..." and its clock (about 60 minutes left).
+2. Laptop 2, dashboard: Toronto West shows 1 of 5 people and the same end time. Enter it.
+3. Both: New order. Hold J on each: you talk with each other; your words appear in the Block party log on both laptops.
+4. Laptop 1: check out with "Share the delivery with your Toronto West neighbors" ($10.00 now, 1 order). The confirmation says it waits for the room's hour.
+5. Laptop 2: the Block party tab lists laptop 1's name with its items. Check out with the room share: $5.00 now (2 orders).
+6. Laptop 1: dashboard, Your orders: "2 orders share", $5.00 now, final at the room's end. There is no Leave button any more (orders are final; the place is held).
+7. Laptop 2: open Virtual Mart in a second tab: the first tab stops and says so; a key press there takes it back.
+8. Reload a laptop's store page: the Block party log comes back from the server.
+9. At the room's end: both pages say the hour has ended; the orders show "On its way"; the dashboard shows Toronto West empty again.
+10. Optional: in the last 10 minutes, a third name cannot enter Toronto West; its dashboard says when it opens again, and says so (spoken) when it does.
 
 ## E. Screen readers
 VoiceOver on macOS, then NVDA on Windows:
@@ -64,6 +71,7 @@ VoiceOver on macOS, then NVDA on Windows:
 4. Add to cart buttons say which product ("Add to cart: Roma Tomatoes").
 5. Nothing is read out while F or J is held or the store assistant is speaking; one line after each reply or cart change.
 6. The radio buttons on Checkout are read with their prices.
+7. Dashboard: the h1 gets focus; each room line is read with its state in words (Open, Full, Closed to new people, your room) and its button; allergy checkboxes are read with their names.
 
 ## F. After testing
-Send the Toronto times of blocks B and D. The agent reads server-object time and block party minutes for those windows and records them.
+Send the Toronto times of blocks B and D (room entered, room end). The agent reads server-object time and block party minutes for those windows and records them.

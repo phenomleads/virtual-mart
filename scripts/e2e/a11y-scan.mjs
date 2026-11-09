@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Phase 2 task 8.2: WCAG 2.2 AA scan of every screen on the live site with axe-core (the engine behind
 // Lighthouse's accessibility audit), in real Chrome. Speech is silenced. Prints each violation with its nodes.
-// Usage: SITE_PASSWORD=... node scripts/e2e/a11y-scan.mjs <username> <voice.wav>
+// The shopper enters a room (ROOM, default Toronto West) so the Block party tab and checkout show it.
+// Usage: SITE_PASSWORD=... [ROOM="Toronto West"] node scripts/e2e/a11y-scan.mjs <username> <voice.wav>
 import { AxeBuilder } from "@axe-core/playwright";
-import { BASE, launchChrome, logger, openStore } from "./chrome-session.mjs";
+import { BASE, enterRoom, goToStore, launchChrome, logger, signIn } from "./chrome-session.mjs";
 
 const [user, wav] = process.argv.slice(2);
 const log = logger();
@@ -25,7 +26,12 @@ try {
   await page.goto(`${BASE}/login`);
   await page.getByLabel(/Your name for the store/).waitFor();
   await scan("login");
-  await openStore(page, user, process.env.SITE_PASSWORD, log);
+  await signIn(page, user, process.env.SITE_PASSWORD, log);
+  await page.waitForTimeout(1500); // orders and allergies loaded
+  await scan("dashboard");
+  await enterRoom(page, process.env.ROOM ?? "Toronto West", log);
+  await scan("dashboard: in a room");
+  await goToStore(page, log);
   await scan("store: all products");
   await page.getByLabel("Search products").fill("milk");
   await page.getByRole("button", { name: "Search", exact: true }).click();
@@ -41,12 +47,8 @@ try {
   await page.getByRole("heading", { name: "Checkout" }).waitFor();
   await scan("checkout");
   await page.getByRole("button", { name: "← Back to the store" }).click();
-  await page.getByRole("button", { name: /Your orders/ }).click();
-  await page.getByRole("heading", { name: /Your orders/ }).waitFor();
-  await page.waitForTimeout(1500);
-  await scan("your orders");
-  await page.getByRole("button", { name: "← Back to the store" }).click();
   await page.locator(".cart-line").first().locator(".remove-btn").click();
+  await page.waitForTimeout(800);
 } finally {
   await browser.close();
 }

@@ -28,14 +28,41 @@ export async function launchChrome(wav) {
   return chromium.launch({ channel: "chrome", headless: process.env.HEADED !== "1", args });
 }
 
-/** Sign in, pass setup (record, play back, confirm) and wait until the store page says it is ready. */
-export async function openStore(page, user, password, log) {
+/** Sign in; the dashboard opens (D92). */
+export async function signIn(page, user, password, log) {
   await page.goto(`${BASE}/login`);
   await page.getByLabel(/Your name for the store/).fill(user);
   await page.getByLabel("Site password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL(/\/setup/);
+  await page.waitForURL(/\/dashboard/);
+  await page.getByRole("heading", { name: "Neighborhood rooms" }).waitFor();
   log("signed in");
+}
+
+/** On the dashboard: take a place in a room (for example "Toronto West") unless already in it. */
+export async function enterRoom(page, roomName, log) {
+  const row = page.locator("li", { hasText: roomName }).first();
+  await row.waitFor();
+  if ((await row.innerText()).includes("(your room)")) return log(`already in ${roomName}`);
+  await row.getByRole("button", { name: new RegExp(`^(Enter|Move to) ${roomName}$`) }).click();
+  await page.locator("li", { hasText: `${roomName} (your room)` }).waitFor({ timeout: 10_000 });
+  log(`entered ${roomName}`);
+}
+
+/**
+ * Sign in, pass setup (record, play back, confirm) and wait until the store page says it is ready.
+ * `room`: a room to enter on the dashboard first (shared delivery and block party).
+ */
+export async function openStore(page, user, password, log, room) {
+  await signIn(page, user, password, log);
+  if (room) await enterRoom(page, room, log);
+  await goToStore(page, log);
+}
+
+/** From the dashboard: New order, the 2-step setup, and wait until the store is ready. */
+export async function goToStore(page, log) {
+  await page.getByRole("button", { name: "New order: go to the store" }).click();
+  await page.waitForURL(/\/setup/);
 
   await page.getByRole("button", { name: /Start the microphone check|Check again/ }).click();
   await page.getByRole("button", { name: "Start recording" }).click();

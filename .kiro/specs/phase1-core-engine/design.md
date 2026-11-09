@@ -144,7 +144,8 @@ First turn with `allergies_asked` unset: the assistant asks, the model extracts 
 | ShopperAgent connection | close when tab hidden or computer sleeps | close after 1 hour | socket close |
 | Idle store tab (no key or click) | pause after 30 min | close after 31 min without use; 1-hour check at 61 min (one-shot alarms, D62) | key press or click; last tab closes |
 | Chat room idle (no J) | 10 min | - | J hold |
-| Chat room total | 20 min | 20 min (one-shot timer removes participant) | leave |
+| Chat room total | 20 min (since 2026-11-09: the room's end, at most 1 hour, phase 2 Addendum A) | 20 min (since 2026-11-09: one-shot alarm at the room's end removes participant; kick at once on leaving or changing rooms) | leave |
+| Room clock and reopen notice (phase 2 Addendum A) | one-shot minute ticks and one notice, stop at the room's end (at most 1 hour) | - (room state worked out when read, no alarm) | pause, hidden tab, page close |
 | Transcript | - | delete after 1 day | - |
 | Pending I/O after the client is gone | - | none: flag `durable_object_io_tasks_do_not_prevent_eviction` (D59) | - |
 

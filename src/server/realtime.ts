@@ -3,7 +3,8 @@
 //   POST {app}/meetings/{meeting}/participants              add participant -> { id, token }
 //   POST {app}/meetings/{meeting}/participants/{id}/token   refresh token (same participant record)
 //   POST {app}/meetings/{meeting}/active-session/kick       { participant_ids }  (the meeting participant id)
-// Tokens are JWTs valid 100 days (concepts/participant.mdx), so the 20-minute limit is enforced by kicking.
+// Tokens are JWTs valid 100 days (concepts/participant.mdx), so the room's end is enforced by kicking.
+// Each neighborhood room has its own meeting (RTK_ROOM_MEETINGS, PRD01 D90).
 import { z } from "zod";
 
 export type RoomConfig = { accountId: string; appId: string; meetingId: string; preset: string; apiToken: string };
@@ -15,8 +16,15 @@ const Session = z.object({ live_participants: z.number(), status: z.string() });
 
 export class RealtimeError extends Error {}
 
-export async function roomConfig(env: Env): Promise<RoomConfig> {
-  return { accountId: env.CF_ACCOUNT_ID, appId: env.RTK_APP_ID, meetingId: env.RTK_MEETING_ID, preset: env.RTK_PRESET, apiToken: await env.RTK_API_TOKEN.get() };
+/** The voice meeting of one neighborhood room (PRD01 D90). */
+export function meetingFor(env: Env, roomKey: string): string {
+  const pair = env.RTK_ROOM_MEETINGS.split(",").find((p) => p.startsWith(`${roomKey}:`));
+  if (!pair) throw new RealtimeError(`no meeting for room ${roomKey}`);
+  return pair.slice(roomKey.length + 1);
+}
+
+export async function roomConfig(env: Env, roomKey: string): Promise<RoomConfig> {
+  return { accountId: env.CF_ACCOUNT_ID, appId: env.RTK_APP_ID, meetingId: meetingFor(env, roomKey), preset: env.RTK_PRESET, apiToken: await env.RTK_API_TOKEN.get() };
 }
 
 async function call(cfg: RoomConfig, method: "GET" | "POST", path: string, body?: unknown): Promise<{ status: number; data: unknown }> {
@@ -57,7 +65,8 @@ export async function joinToken(cfg: RoomConfig, username: string, participantId
 const Kicked = z.object({ participants: z.array(z.object({ id: z.string() })).optional() });
 
 /**
- * Removes the shopper from the live session (20-minute server cap, Requirement 14.5). Uses the meeting
+ * Removes the shopper from the live session (server cap at the room's end, Requirement 14.5 as changed by
+ * Addendum A item 20; also on leaving or changing rooms). Uses the meeting
  * participant id: kicking by custom_participant_ids answers 200 but removes nobody (live test 2026-11-07,
  * .kiro/evidence README). Returns how many were removed (0 when the shopper had already left).
  */

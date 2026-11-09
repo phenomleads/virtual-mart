@@ -1,0 +1,47 @@
+// One order as the shopper sees it: on the Checkout confirmation and on the dashboard (D92).
+// Every state is in words (waiting, on its way, delivered), not color.
+import { formatDollars } from "../../shared/money";
+import { DELIVERY_TIME_TEXT, torontoTime, type OrderView, type Payment } from "../../shared/orders";
+
+const placedDate = (ms: number) => new Date(ms).toLocaleString("en-US", { timeZone: "America/Toronto", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+const paymentText = (p: Payment) => (p === "on_delivery" ? "Pay on delivery" : "Demo card ending 4242 (no real payment)");
+
+function deliveryText(order: OrderView): string {
+  const d = order.delivery;
+  if (d.kind === "room") {
+    const orders = order.roomOrders ?? 1;
+    const sharing = `${orders} order${orders === 1 ? "" : "s"} share${orders === 1 ? "s" : ""} the $10.00 delivery`;
+    return order.feeFinal
+      ? `Shared with your ${d.roomName} neighbors: ${sharing}. Your share is ${formatDollars(order.currentFeeCents)}.`
+      : `Shared with your ${d.roomName} neighbors: ${sharing} so far. Your share is ${formatDollars(order.currentFeeCents)} now; it gets smaller if more neighbors check out, and is final at ${torontoTime(d.endsAt)}.`;
+  }
+  if (d.kind === "group") return `Group delivery (older version), your share ${formatDollars(order.currentFeeCents)}.`;
+  return `To you alone, ${formatDollars(order.currentFeeCents)}.`;
+}
+
+function statusText(order: OrderView): string {
+  if (order.status === "waiting" && order.delivery.kind === "room") return `Waiting: goes to the store with your neighbors' orders at ${torontoTime(order.delivery.endsAt)}, then delivered ${DELIVERY_TIME_TEXT}.`;
+  if (order.status === "delivered") return "Delivered.";
+  return `On its way, delivered ${DELIVERY_TIME_TEXT}.`;
+}
+
+export function OrderSummary({ order }: { order: OrderView }) {
+  return (
+    <div className="order">
+      <p>
+        <strong>Placed:</strong> {placedDate(order.placedAt)} · {order.itemCount} item{order.itemCount === 1 ? "" : "s"} · {paymentText(order.payment)}
+      </p>
+      <p className="sub">{order.lines.map((l) => `${l.quantity} × ${l.shortName}`).join(", ")}</p>
+      <p>
+        <strong>Delivery:</strong> {deliveryText(order)}
+      </p>
+      <p>
+        <strong>Status:</strong> {statusText(order)}
+      </p>
+      <p className="order-total">
+        Total {formatDollars(order.currentTotalCents)} with {formatDollars(order.currentTaxCents)} HST
+        {order.savingsCents > 0 ? ` (coupons saved ${formatDollars(order.savingsCents)})` : ""}
+      </p>
+    </div>
+  );
+}

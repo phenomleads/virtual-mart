@@ -13,8 +13,11 @@ export type Pending =
   | { kind: "choice"; productIds: string[]; quantity: number; unclear: number }
   | { kind: "allergy_question"; unclear: number }
   | { kind: "allergy_confirm"; allergens: Allergen[]; unclear: number }
-  /** Voice checkout (Requirement 8.7): delivered alone, paid on delivery; code places it after a yes. */
-  | { kind: "place_order"; unclear: number };
+  /**
+   * Voice checkout (Requirement 8.7), paid on delivery; code places it after a yes. `room` is the name of
+   * the shopper's neighborhood room when the order will share that room's delivery (Addendum A), else alone.
+   */
+  | { kind: "place_order"; unclear: number; room?: string };
 
 /** The model's reading of the shopper's answer. "option" is 1-based. */
 export type Answer = { kind: "yes" } | { kind: "no" } | { kind: "option"; option: number } | { kind: "allergies"; allergens: Allergen[] } | { kind: "unclear" };
@@ -58,7 +61,9 @@ export function questionFor(p: Pending, catalog: Catalog, allergies: readonly Al
     case "allergy_confirm":
       return `You said: ${allergyList(p.allergens)}. Is that right? Say yes or no.`;
     case "place_order":
-      return "Place your order now, delivered to you alone for $10.00 and paid when it arrives? For a group delivery with your neighbors, choose Go to checkout instead. Say yes or no.";
+      return p.room
+        ? `Place your order now, shared with your ${p.room} neighbors and paid when it arrives? It goes to the store when the room's hour ends. To deliver alone instead, choose Go to checkout. Say yes or no.`
+        : "Place your order now, delivered to you alone for $10.00 and paid when it arrives? To share the delivery with neighbors, enter a room on your dashboard first. Say yes or no.";
   }
 }
 

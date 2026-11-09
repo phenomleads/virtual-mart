@@ -1,5 +1,5 @@
 // Store_Page. Gate (Requirement 4): signed in, setup passed in this tab, microphone still allowed.
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { micPermission } from "../setup/mic-check";
@@ -7,7 +7,7 @@ import { setupPass } from "../setup/setup-pass";
 import { StatusAnnouncer } from "../status/StatusAnnouncer";
 import { CartPanel, ProductPanel, TalkPanel } from "../store/components";
 import { Stage } from "../store/stage";
-import { CheckoutScreen, OrdersScreen } from "../store/checkout";
+import { CheckoutScreen } from "../store/checkout";
 import { StoreSession } from "../store/store-session";
 import { usePageHeading } from "../use-page-heading";
 
@@ -70,10 +70,9 @@ function StoreView({ session, username }: { session: StoreSession; username: str
         </>
       )}
       {snap.screen === "checkout" && <CheckoutScreen snap={snap} session={session} />}
-      {snap.screen === "orders" && <OrdersScreen snap={snap} session={session} />}
       <footer className="stage-footer">
         <span>
-          Signed in as {username}.{" "}
+          Signed in as {username}. <Link to="/dashboard">Dashboard</Link>{" "}
           <button type="button" onClick={() => void signOut()}>
             Sign out
           </button>

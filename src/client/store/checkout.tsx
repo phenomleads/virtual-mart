@@ -1,15 +1,16 @@
-// Checkout and "Your orders" (phase 2 Requirements 8, 9). They take the middle and right columns of the
-// Stage; the Talk panel stays on the left so F, J and the microphone buttons keep working. On opening,
-// focus moves to the screen's heading (VA-R4). No real payment: pay on delivery or a demo card (D79).
+// Checkout (phase 2 Requirement 8, Addendum A). It takes the middle and right columns of the Stage; the
+// Talk panel stays on the left so F, J and the microphone buttons keep working. On opening, focus moves to
+// the screen's heading (VA-R4). No real payment: pay on delivery or a demo card (D79). Past orders are on
+// the dashboard (D92).
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { formatDollars } from "../../shared/money";
 import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, totalWithDelivery, torontoTime, type DeliveryRequest, type OrderView, type Payment } from "../../shared/orders";
 import { HST_PERCENT } from "../../shared/pricing";
+import { OrderSummary } from "../orders/OrderSummary";
 import type { StoreSession, StoreSnapshot } from "./store-session";
 
 const picture = (file: string | null) => (file ? `/products/${file}` : undefined);
-const placedDate = (ms: number) => new Date(ms).toLocaleString("en-US", { timeZone: "America/Toronto", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
-const paymentText = (p: Payment) => (p === "on_delivery" ? "Pay on delivery" : "Demo card ending 4242 (no real payment)");
 
 /** Focus the heading when the screen opens (each screen and the confirmation mount on their own). */
 function useHeadingFocus() {
@@ -22,17 +23,17 @@ function useHeadingFocus() {
 
 export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session: StoreSession }) {
   const heading = useHeadingFocus();
-  const [delivery, setDelivery] = useState<string>("alone");
+  // null: not chosen yet, so the room's shared delivery when the shopper can share one (Addendum A).
+  const [delivery, setDelivery] = useState<DeliveryRequest["kind"] | null>(null);
   const [payment, setPayment] = useState<Payment>("on_delivery");
   const cart = snap.cart;
   const lines = cart?.lines ?? [];
-  const joinable = snap.groups;
-  const chosenGroup = joinable.find((g) => `join:${g.id}` === delivery);
-  // A group that closed or filled since it was listed falls back to "alone" in the choice.
-  const choice = delivery.startsWith("join:") && !chosenGroup ? "alone" : delivery;
-  const fee = chosenGroup ? chosenGroup.shareIfJoinCents : DELIVERY_FEE_CENTS;
+  const room = snap.myRoom;
+  const canShare = room !== null && !room.room.checkedOut;
+  const choice = canShare ? (delivery ?? "room") : "alone";
+  const fee = choice === "room" && room ? room.shareNowCents : DELIVERY_FEE_CENTS;
   const due = totalWithDelivery(cart?.totalCents ?? 0, fee);
-  const request: DeliveryRequest = choice === "alone" ? { kind: "alone" } : choice === "new_group" ? { kind: "new_group" } : { kind: "join", groupId: choice.slice(5) };
+  const request: DeliveryRequest = { kind: choice };
 
   if (snap.placed) return <Placed key={snap.placed.id} order={snap.placed} session={session} />;
 
@@ -96,23 +97,22 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
           <div className="checkout-side">
             <fieldset>
               <legend>Delivery</legend>
+              {room && canShare && (
+                <label className="choice">
+                  <input type="radio" name="delivery" value="room" checked={choice === "room"} onChange={() => setDelivery("room")} />
+                  Share the delivery with your {room.room.name} neighbors: {formatDollars(room.shareNowCents)} now ({room.checkedOut + 1} order{room.checkedOut === 0 ? "" : "s"} sharing $10.00). Less if more neighbors check out; final at {torontoTime(room.room.endsAt)}, when the room's orders go to the store.
+                </label>
+              )}
               <label className="choice">
                 <input type="radio" name="delivery" value="alone" checked={choice === "alone"} onChange={() => setDelivery("alone")} />
                 Deliver to me alone: $10.00
               </label>
-              <label className="choice">
-                <input type="radio" name="delivery" value="new_group" checked={choice === "new_group"} onChange={() => setDelivery("new_group")} />
-                Start a group delivery and invite neighbors: $10.00 now, less as each neighbor joins (open 30 minutes)
-              </label>
-              {joinable.map((g) => (
-                <label key={g.id} className="choice">
-                  <input type="radio" name="delivery" value={`join:${g.id}`} checked={choice === `join:${g.id}`} onChange={() => setDelivery(`join:${g.id}`)} />
-                  Join {g.openedBy}'s group: {g.members} of 10 neighbors, open until {torontoTime(g.closesAt)}, your share {formatDollars(g.shareIfJoinCents)}
-                </label>
-              ))}
-              <button type="button" className="link-btn" onClick={() => session.refreshGroups()}>
-                Check for new group deliveries ({joinable.length} open)
-              </button>
+              {!room && (
+                <p className="hearing">
+                  To share the $10.00 delivery with neighbors, enter a room on your <Link to="/dashboard">dashboard</Link> first.
+                </p>
+              )}
+              {room?.room.checkedOut && <p className="hearing">You already placed an order in {room.room.name} this hour, so this order is delivered to you alone.</p>}
             </fieldset>
             <fieldset>
               <legend>Payment</legend>
@@ -141,7 +141,9 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
               <span className="big">Total</span>
               <span className="big">{formatDollars(due.totalCents)}</span>
             </div>
-            <p className="hearing">Delivered {DELIVERY_TIME_TEXT}.</p>
+            <p className="hearing">
+              {choice === "room" && room ? `Goes to the store with your neighbors' orders at ${torontoTime(room.room.endsAt)}, then delivered ${DELIVERY_TIME_TEXT}. Orders are final once placed.` : `Delivered ${DELIVERY_TIME_TEXT}. Orders are final once placed.`}
+            </p>
             <button type="button" className="checkout-btn" disabled={snap.placing} onClick={() => session.placeOrder(request, payment)}>
               {snap.placing ? "Placing your order..." : `Place my order: ${formatDollars(due.totalCents)}`}
             </button>
@@ -159,73 +161,16 @@ function Placed({ order, session }: { order: OrderView; session: StoreSession })
       <h2 id="placed-title" ref={heading} tabIndex={-1}>
         ✓ Order {order.id} is placed
       </h2>
-      <OrderSummary order={order} session={null} />
+      <OrderSummary order={order} />
       <div className="cart-actions">
         <button type="button" className="gold-btn" onClick={() => session.backToStore()}>
           Back to the store
         </button>
-        <button type="button" onClick={() => session.openOrders()}>
-          📦 Your orders
-        </button>
+        <Link to="/dashboard" className="button-link">
+          <span aria-hidden="true">📦 </span>Your orders on the dashboard
+        </Link>
       </div>
     </section>
   );
 }
 
-function OrderSummary({ order, session }: { order: OrderView; session: StoreSession | null }) {
-  const group = order.delivery.kind === "group" ? order.delivery : null;
-  return (
-    <div className="order">
-      <p>
-        <strong>Placed:</strong> {placedDate(order.placedAt)} · {order.itemCount} item{order.itemCount === 1 ? "" : "s"} · {paymentText(order.payment)}
-      </p>
-      <p className="sub">{order.lines.map((l) => `${l.quantity} × ${l.shortName}`).join(", ")}</p>
-      <p>
-        <strong>Delivery:</strong>{" "}
-        {group
-          ? `Group delivery, ${order.groupMembers ?? 1} of 10 neighbors. ${order.groupOpen ? `Open until ${torontoTime(group.closesAt)}; your share is ${formatDollars(order.currentFeeCents)} now and gets smaller as neighbors join.` : `Closed; your share is ${formatDollars(order.currentFeeCents)}.`}`
-          : `To you alone, ${formatDollars(order.currentFeeCents)}.`}
-      </p>
-      <p>
-        <strong>Status:</strong> {order.onItsWay ? `On its way, delivered ${DELIVERY_TIME_TEXT}.` : "Delivered."}
-      </p>
-      <p className="order-total">
-        Total {formatDollars(order.currentTotalCents)} with {formatDollars(order.currentTaxCents)} HST
-        {order.savingsCents > 0 ? ` (coupons saved ${formatDollars(order.savingsCents)})` : ""}
-      </p>
-      {session && group && order.groupOpen && (
-        <button type="button" onClick={() => session.leaveGroup(order.id)}>
-          Leave the group delivery for order {order.id}
-        </button>
-      )}
-    </div>
-  );
-}
-
-export function OrdersScreen({ snap, session }: { snap: StoreSnapshot; session: StoreSession }) {
-  const heading = useHeadingFocus();
-  return (
-    <section className="col wide" aria-labelledby="orders-title">
-      <div className="screen-head">
-        <h2 id="orders-title" ref={heading} tabIndex={-1}>
-          Your orders (last 30 days)
-        </h2>
-        <button type="button" onClick={() => session.backToStore()}>
-          ← Back to the store
-        </button>
-      </div>
-      {snap.orders.length === 0 ? (
-        <p className="empty-note">No orders yet.</p>
-      ) : (
-        <ul className="orders-list">
-          {snap.orders.map((o) => (
-            <li key={o.id}>
-              <h3>Order {o.id}</h3>
-              <OrderSummary order={o} session={session} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}

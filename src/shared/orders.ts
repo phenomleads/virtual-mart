@@ -1,18 +1,17 @@
-// Orders and group delivery (phase 2 Requirements 8, 9). Pure: types, totals and the fee share.
+// Orders and room deliveries (phase 2 Requirement 8, Addendum A). Pure: types, totals and the fee share.
 import type { Cart } from "./cart";
 import type { Catalog } from "./catalog";
 import { cartTotals, hstCents, shareFee } from "./pricing";
 import type { CartLineView } from "./protocol";
 
 export const DELIVERY_FEE_CENTS = 1000; // $10.00, split among a group (PRD01 D82)
-export const GROUP_MAX_MEMBERS = 10;
-export const GROUP_OPEN_MS = 30 * 60 * 1000; // a group takes members for 30 minutes after it opens
 export const ORDER_RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // "Your orders" keeps 30 days (P2-Q6)
 export const MAX_ORDERS_KEPT = 20;
 
 export type Payment = "on_delivery" | "fictional_card";
-export type Delivery = { kind: "alone" } | { kind: "group"; groupId: string; closesAt: number };
-export type DeliveryRequest = { kind: "alone" } | { kind: "new_group" } | { kind: "join"; groupId: string };
+/** "room": shared with the shopper's neighborhood room, sent when its hour ends. "group" is from an older version. */
+export type Delivery = { kind: "alone" } | { kind: "room"; hourId: string; roomName: string; endsAt: number } | { kind: "group"; groupId: string; closesAt: number };
+export type DeliveryRequest = { kind: "alone" } | { kind: "room" };
 
 export type Order = {
   id: string;
@@ -29,10 +28,12 @@ export type Order = {
   totalCents: number;
 };
 
-/** An order as shown in "Your orders": for an open group, the share as it is now. */
-export type OrderView = Order & { currentFeeCents: number; currentTaxCents: number; currentTotalCents: number; groupMembers: number | null; groupOpen: boolean; onItsWay: boolean };
-
-export type GroupView = { id: string; openedBy: string; closesAt: number; members: number; shareIfJoinCents: number };
+/**
+ * An order as shown in "Your orders". For a room order whose hour has not ended, the share as it is now
+ * (feeFinal false); roomOrders is how many orders share that delivery. status: waiting for the room's hour
+ * to end, on its way (sent today), or delivered (an earlier day).
+ */
+export type OrderView = Order & { currentFeeCents: number; currentTaxCents: number; currentTotalCents: number; roomOrders: number | null; feeFinal: boolean; status: "waiting" | "on_its_way" | "delivered" };
 
 /** What the order costs: the cart with coupons plus the shopper's delivery share (design Property 5). */
 export function orderTotals(cart: Cart, catalog: Catalog, deliveryFeeCents: number): { itemCount: number; subtotalCents: number; savingsCents: number; itemsCents: number; taxCents: number; totalCents: number } {
@@ -53,7 +54,7 @@ export function torontoDay(ms: number): string {
   return new Date(ms).toLocaleDateString("sv-SE", { timeZone: "America/Toronto" });
 }
 
-/** The share of member number `index` (0 = first to join) in a group of `members`. */
+/** The share of order number `index` (0 = first to check out) when `members` orders share one delivery. */
 export function memberShare(index: number, members: number): number {
   const shares = shareFee(DELIVERY_FEE_CENTS, Math.max(1, members));
   return shares[Math.min(Math.max(0, index), shares.length - 1)] ?? DELIVERY_FEE_CENTS;

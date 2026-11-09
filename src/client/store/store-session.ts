@@ -7,7 +7,8 @@
 import { VoiceClient } from "agents/voice/client";
 import { couponProducts, searchCatalog, toCatalog, type Allergen, type Catalog, type Product } from "../../shared/catalog";
 import type { CartView, ServerMessage } from "../../shared/protocol";
-import type { DeliveryRequest, GroupView, OrderView, Payment } from "../../shared/orders";
+import type { DeliveryRequest, OrderView, Payment } from "../../shared/orders";
+import type { RoomDetail } from "../../shared/rooms";
 import { TimerRegistry } from "../../shared/timers";
 import { formatDollars } from "../../shared/money";
 import { api } from "../api";
@@ -32,6 +33,12 @@ const HOLD_STILL_CONNECTING = "The store is still connecting. Wait a moment and 
 const LOST = "Lost the connection to the store. Hold F to try again.";
 /** Problems that are only about the connection: cleared as soon as the store is connected again. */
 const CONNECTION_PROBLEMS = new Set([STILL_CONNECTING, HOLD_STILL_CONNECTING, LOST]);
+/** J or the blue microphone outside a room (Addendum A item 14). */
+export const NO_ROOM_TEXT = "Choose a room first to talk with your neighbors. Rooms are on your dashboard.";
+const OTHER_TAB_TEXT = "Virtual Mart opened in another tab with your name, so this tab stopped. Use the other tab, or press any key to shop here instead.";
+/** ShopperAgent.onConnect closes an older tab with this code; the page must not reconnect by itself. */
+const OTHER_TAB_CLOSE = 4004;
+const MINUTE_MS = 60_000;
 
 /** Spoken and shown when the store opens (user, 2026-11-06). */
 export const OPENING_MESSAGE = "To speak to the store assistant, press and hold F. Remember to release the F key when you're done speaking. To talk with your friends and neighbors at the block party, press and hold J.";
@@ -50,12 +57,12 @@ export const STAGE_TEXT: Record<Stage, string> = {
   speaking: "The store assistant is speaking.",
   "room-joining": "Joining the block party...",
   "room-talking": "Block party: you are talking and listening. Release J to stop.",
-  paused: "Paused because you were away. Press any key to come back.",
+  paused: "Paused. Press any key to come back.",
 };
 
 export type ConversationLine = { role: "shopper" | "assistant"; text: string };
 export type Tab = "assistant" | "room";
-export type Screen = "store" | "checkout" | "orders";
+export type Screen = "store" | "checkout";
 /** What the Product_Panel shows: a typed search, the store assistant's last answer, or the coupons. */
 export type Results = { kind: "all" | "search" | "assistant" | "coupons"; title: string; products: Product[] };
 export type StoreSnapshot = {
@@ -77,20 +84,25 @@ export type StoreSnapshot = {
   allergies: readonly Allergen[];
   couponCount: number;
   screen: Screen;
-  groups: GroupView[];
-  orders: OrderView[];
+  /** The shopper's neighborhood room this hour, its members and their orders (Addendum A), or null. */
+  myRoom: RoomDetail | null;
+  /** The time the room clock was last worked out; updated once a minute while in a room. */
+  clock: number;
   /** The order placed on the Checkout screen, shown as its confirmation. */
   placed: OrderView | null;
   placing: boolean;
 };
 
-const INITIAL: StoreSnapshot = { stage: "connecting", connected: false, started: false, cart: null, question: null, products: [], conversation: [], interim: "", level: 0, error: null, lastModel: null, tab: "assistant", buttonTalk: null, results: { kind: "all", title: "All products", products: [] }, allergies: [], couponCount: 0, screen: "store", groups: [], orders: [], placed: null, placing: false };
+const INITIAL: StoreSnapshot = { stage: "connecting", connected: false, started: false, cart: null, question: null, products: [], conversation: [], interim: "", level: 0, error: null, lastModel: null, tab: "assistant", buttonTalk: null, results: { kind: "all", title: "All products", products: [] }, allergies: [], couponCount: 0, screen: "store", myRoom: null, clock: 0, placed: null, placing: false };
 const MAX_CONVERSATION_LINES = 40;
 
 export class StoreSession {
   readonly announcer = new Announcer();
-  readonly room = new RoomController({ onLeftByCap: (m) => this.#problem(m), onProblem: (m) => this.#problem(m) });
+  readonly room: RoomController;
   #roomHolding = false;
+  /** The latest load of the shopper's room (refreshRoom), so J can wait for it right after the page opens. */
+  #roomLoading: Promise<void> = Promise.resolve();
+  #roomSeq = 0;
   /** Connection attempts that closed before opening; the SDK retries by itself, we stop it at the cap. */
   #failedConnects = 0;
   #snap: StoreSnapshot = INITIAL;
@@ -115,6 +127,17 @@ export class StoreSession {
   constructor(username: string, mode: "hold" | "flux", onMicLost: () => void) {
     this.#mode = mode;
     this.#onMicLost = onMicLost;
+    this.room = new RoomController(username, {
+      onLeftByCap: (m) => {
+        this.#problem(m);
+        void this.refreshRoom();
+      },
+      onProblem: (m) => this.#problem(m),
+      onOwnLine: (text) => {
+        if (this.#client.connected) this.#client.sendJSON({ type: "room_line", text });
+      },
+      onRoomChanged: () => void this.refreshRoom(),
+    });
     // End of speech comes from the F release; the long silence timeout stops a pause mid-hold ending it.
     this.#client = new VoiceClient({ agent: "ShopperAgent", name: username, audioInput: this.#input, silenceDurationMs: 30_000 });
     this.#wire();
@@ -148,6 +171,7 @@ export class StoreSession {
     window.addEventListener("pagehide", this.#onPageHide);
     this.#connect();
     void this.#loadCatalog();
+    void this.refreshRoom();
   }
 
   /** Ends any call and stops listening. open() may run again afterwards (React StrictMode does this). */
@@ -186,6 +210,7 @@ export class StoreSession {
     if (tab === this.#snap.tab) return;
     this.#stopChannel(tab === "room" ? "F" : "J");
     this.#update({ tab });
+    if (tab === "room") void this.refreshRoom();
   }
 
   /** Mic buttons: the first press starts talking, the second stops and sends (Requirement 3.6, 3.7). */
@@ -264,20 +289,11 @@ export class StoreSession {
   // ---- Checkout and orders (Requirement 8, 9) ------------------------------------------------------
   openCheckout(): void {
     this.#update({ screen: "checkout", placed: null, error: null });
-    if (this.#client.connected) this.#client.sendJSON({ type: "groups_get" });
-  }
-
-  openOrders(): void {
-    this.#update({ screen: "orders", error: null });
-    if (this.#client.connected) this.#client.sendJSON({ type: "orders_get" });
+    void this.refreshRoom(); // the delivery choice shows the room share as it is now
   }
 
   backToStore(): void {
     this.#update({ screen: "store", placed: null });
-  }
-
-  refreshGroups(): void {
-    if (this.#client.connected) this.#client.sendJSON({ type: "groups_get" });
   }
 
   placeOrder(delivery: DeliveryRequest, payment: Payment): void {
@@ -289,8 +305,62 @@ export class StoreSession {
     this.#client.sendJSON({ type: "place_order", delivery, payment });
   }
 
-  leaveGroup(orderId: string): void {
-    if (this.#client.connected) this.#client.sendJSON({ type: "group_leave", orderId });
+  // ---- Neighborhood room (Addendum A) --------------------------------------------------------------
+  /**
+   * Loads the shopper's room, its members and orders, and the room log (merged into the Block party log).
+   * Sets two one-shot timers while in a room: the minute clock and the end of the hour. Nothing runs
+   * outside a room's hour, and both end at the room's end (at most 1 hour).
+   */
+  refreshRoom(): Promise<void> {
+    const loading = this.#loadRoom();
+    this.#roomLoading = loading;
+    return loading;
+  }
+
+  async #loadRoom(): Promise<void> {
+    if (!this.#open) return;
+    const seq = ++this.#roomSeq;
+    const res = await api.myRoom();
+    // An older answer that arrives after a newer one is dropped.
+    if (!res.ok || !this.#open || seq !== this.#roomSeq) return;
+    const before = this.#snap.myRoom;
+    // A room that has ended by this computer's clock counts as ended (a clock a little ahead of the server's).
+    const detail = res.detail && res.detail.room.endsAt > Date.now() ? res.detail : null;
+    // The hour ended while this page was hidden or paused: say so now.
+    if (before && !detail && before.room.endsAt <= Date.now()) return this.#roomEnded(before.room.name, before.room.checkedOut);
+    if (before?.room.hourId !== detail?.room.hourId) this.room.clearLog();
+    this.#update({ myRoom: detail, clock: Date.now() });
+    if (detail) this.room.loadLog(detail.log);
+    this.#timers.clear("room-clock");
+    this.#timers.clear("room-end");
+    if (!detail) return;
+    this.#scheduleClock(detail.room.endsAt);
+    const room = detail.room;
+    // cost-cap: one-shot at the room's end (at most 1 hour away); replaced on each refresh, cleared on pause and dispose
+    this.#timers.once("room-end", Math.max(0, room.endsAt - Date.now()), () => this.#roomEnded(room.name, room.checkedOut));
+  }
+
+  /** One tick a minute until the room's end: a capped chain, never past endsAt. */
+  #scheduleClock(endsAt: number): void {
+    const now = Date.now();
+    if (now >= endsAt) return;
+    const next = Math.min(endsAt - now, MINUTE_MS - (now % MINUTE_MS));
+    // cost-cap: one-shot, at most a minute; the chain stops at the room's end (endsAt); cleared in refreshRoom, pause and dispose
+    this.#timers.once("room-clock", next, () => {
+      this.#update({ clock: Date.now() });
+      this.#scheduleClock(endsAt);
+    });
+  }
+
+  #roomEnded(name: string, checkedOut: boolean): void {
+    const text = checkedOut
+      ? `The hour in ${name} has ended: your order went to the store with your neighbors' orders. To share another delivery, choose a room on your dashboard.`
+      : `The hour in ${name} has ended, so you left the room. Your cart is saved. To share a delivery, choose a room on your dashboard.`;
+    if (this.room.isIn) void this.room.leave();
+    this.#timers.clear("room-clock");
+    this.room.clearLog();
+    this.#update({ myRoom: null, clock: Date.now() });
+    this.#problem(text);
   }
 
   /** Allergens and other facts for checkout lines (cart lines carry only names and prices). */
@@ -374,7 +444,19 @@ export class StoreSession {
       void say("Choose Start shopping first.");
       return;
     }
-    this.#roomHolding = true;
+    this.#roomHolding = true; // set first: a mic button press checks it right after this call starts
+    // Each room has its own block party; outside a room there is nobody to talk to (Addendum A item 14).
+    if (!this.room.isIn && !this.#snap.myRoom) {
+      await this.#roomLoading; // J pressed while the page was still loading the room
+      if (!this.#snap.myRoom) {
+        this.#roomHolding = false;
+        this.#clearButton();
+        this.#problem(NO_ROOM_TEXT);
+        void this.refreshRoom(); // in case a room was entered on the dashboard since the last check
+        return;
+      }
+      if (!this.#roomHolding) return; // released while the room loaded
+    }
     this.announcer.say("Block party on.");
     this.announcer.beginQuiet();
     // No block party while the store assistant speaks (10.6): holding J stops the reply.
@@ -494,6 +576,8 @@ export class StoreSession {
     if (!this.#open || this.#paused) return;
     this.#paused = true;
     this.#timers.clear("idle");
+    this.#timers.clear("room-clock"); // set again by refreshRoom() when the page reconnects
+    this.#timers.clear("room-end");
     this.#endCall();
     this.#clearButton();
     this.#roomHolding = false;
@@ -518,6 +602,8 @@ export class StoreSession {
       this.#clearButton();
       this.#roomHolding = false;
       void this.room.leave(); // no one listens in a hidden tab; rejoin with J (cost, D37)
+      this.#timers.clear("room-clock"); // set again by refreshRoom() on reconnect
+      this.#timers.clear("room-end");
       this.#client.disconnect();
       this.#update({ connected: false });
       this.#setStage("offline");
@@ -531,6 +617,8 @@ export class StoreSession {
   #wire(): void {
     const c = this.#client;
     c.addEventListener("connectiondiagnostic", (d) => {
+      // Replaced by a newer tab with this username: stop here, also if the message before the close was lost.
+      if (d.type === "close" && d.code === OTHER_TAB_CLOSE) return this.#pause(OTHER_TAB_TEXT);
       if (d.type !== "close" || this.#snap.connected) return;
       this.#failedConnects += 1;
       if (this.#failedConnects < MAX_FAILED_CONNECTS) return;
@@ -552,6 +640,7 @@ export class StoreSession {
       }
       c.sendJSON({ type: "ptt_mode", mode: this.#mode });
       this.#touch();
+      void this.refreshRoom();
       this.#setStage(this.#snap.started ? "ready" : "press-start");
       // Coming from setup, the shopper has already pressed a button on this page, so Chrome lets us speak:
       // open the store and say the opening message right away. Only on a fresh reload (no key press or
@@ -605,20 +694,15 @@ export class StoreSession {
         this.announcer.say(msg.text);
         return;
       case "vm_order":
-        // Voice orders arrive on every tab; the Checkout screen shows its own confirmation.
-        this.#update({ placing: false, placed: this.#snap.screen === "checkout" ? msg.order : this.#snap.placed, orders: [msg.order, ...this.#snap.orders.filter((o) => o.id !== msg.order.id)] });
+        // The Checkout screen shows its own confirmation; a voice order is confirmed by the store assistant.
+        this.#update({ placing: false, placed: this.#snap.screen === "checkout" ? msg.order : this.#snap.placed });
+        if (msg.order.delivery.kind === "room") void this.refreshRoom();
         // A voice order is already spoken by the store assistant; a checkout click gets its own spoken line.
         if (this.#snap.screen === "checkout") {
           this.announcer.say(msg.spoken);
           void say(msg.spoken);
         }
         if (msg.notice) void this.room.notify(msg.notice);
-        return;
-      case "vm_orders":
-        this.#update({ orders: msg.orders });
-        return;
-      case "vm_groups":
-        this.#update({ groups: msg.groups });
         return;
       case "vm_turn": {
         this.#timers.clear("after-release");
@@ -629,11 +713,12 @@ export class StoreSession {
       }
       case "vm_refused":
         // Closed by the server's idle or hour check: pause, so the page does not reconnect by itself.
-        if (msg.reason === "idle" || msg.reason === "connection_expired") return this.#pause(msg.message);
+        // Replaced by a newer tab with this username (Addendum A item 16): the same pause, no reconnect.
+        if (msg.reason === "idle" || msg.reason === "connection_expired" || msg.reason === "other_tab") return this.#pause(msg.message);
         if (msg.reason === "order_refused") {
           this.#update({ placing: false });
           this.#problem(msg.message);
-          this.refreshGroups();
+          void this.refreshRoom();
           return;
         }
         this.#endCall();

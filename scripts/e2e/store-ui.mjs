@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Phase 2 store screen, online smoke test in real Chrome (keyboard and mouse, fake microphone):
-// typed search, Add to cart, + and -, Coupons, the gold mic button (press, talk, press again), tab switch.
-// Speech is silenced in the test browser, so nothing plays out loud on this computer.
+// typed search, Add to cart, + and -, Coupons, the gold mic button (press, talk, press again), tab switch,
+// J outside a room. Speech is silenced in the test browser, so nothing plays out loud on this computer.
+// The username must not hold a place in a room this hour (it leaves one first if it can).
 // Usage: SITE_PASSWORD=... node scripts/e2e/store-ui.mjs <username> <request.wav>
-import { launchChrome, logger, openStore } from "./chrome-session.mjs";
+import { goToStore, launchChrome, logger, signIn } from "./chrome-session.mjs";
 
 const [user, wav] = process.argv.slice(2);
 if (!user || !wav || !process.env.SITE_PASSWORD) {
@@ -25,7 +26,14 @@ try {
   });
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  await openStore(page, user, process.env.SITE_PASSWORD, log);
+  await signIn(page, user, process.env.SITE_PASSWORD, log);
+  const leave = page.getByRole("button", { name: /^Leave Toronto/ });
+  if (await leave.count()) {
+    await leave.click();
+    await page.getByText(/You left Toronto/).first().waitFor();
+    log("left the room first");
+  }
+  await goToStore(page, log);
 
   const cartLines = page.locator(".cart-line");
   // Start from an empty cart.
@@ -73,6 +81,15 @@ try {
   check("Block party tab selected", (await page.getByRole("tab", { name: /Block party/ }).getAttribute("aria-selected")) === "true");
   await page.keyboard.press("ArrowLeft");
   check("arrow key returns to the store assistant tab", (await page.getByRole("tab", { name: /Store assistant/ }).getAttribute("aria-selected")) === "true");
+
+  // This shopper is in no room (Addendum A item 14): J says to choose a room first.
+  await page.locator("h1").focus();
+  await page.keyboard.down("j");
+  await page.waitForTimeout(700);
+  await page.keyboard.up("j");
+  await page.locator(".problem-box", { hasText: "Choose a room first to talk with your neighbors" }).waitFor({ timeout: 10_000 }).catch(() => {});
+  check("J outside a room says: Choose a room first", (await page.locator(".problem-box").innerText().catch(() => "")).includes("Choose a room first"));
+  check("store links to the dashboard for orders and rooms", (await page.getByRole("link", { name: /Orders and rooms/ }).count()) === 1);
 
   check("no page errors", errors.length === 0);
   for (const e of errors) log(`error: ${e.slice(0, 200)}`);

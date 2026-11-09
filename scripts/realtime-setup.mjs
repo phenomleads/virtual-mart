@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One-time RealtimeKit setup for the chat room (tasks 9.1, Requirement 10.2, 10.11). Idempotent: finds the
+// One-time RealtimeKit setup for the Block party rooms (task 9.1, PRD01 D90). Idempotent: finds the
 // app, preset and meeting by name and creates only what is missing. Prints the ids for wrangler.jsonc.
 // Usage: set -a; . ./.env.local; set +a; node scripts/realtime-setup.mjs
 // API: /accounts/{account}/realtime/kit/apps, /{app}/presets, /{app}/meetings (developers.cloudflare.com/api).
@@ -10,7 +10,6 @@ if (!account || !token) {
 }
 const APP_NAME = "virtual-mart";
 const PRESET_NAME = "vm_voice_chat";
-const MEETING_TITLE = "Virtual Mart chat room";
 const base = `https://api.cloudflare.com/client/v4/accounts/${account}/realtime/kit`;
 
 async function api(method, path, body) {
@@ -45,11 +44,20 @@ if (!presets.some((p) => p.name === PRESET_NAME)) {
 }
 
 const meetings = await api("GET", `/${app.id}/meetings?per_page=100`);
-const meeting =
-  meetings.find((m) => m.title === MEETING_TITLE) ??
-  (await api("POST", `/${app.id}/meetings`, {
-    title: MEETING_TITLE,
-    ai_config: { transcription: { language: "en-US", keywords: ["Virtual Mart"], profanity_filter: false } },
-  }));
-
-console.info(JSON.stringify({ RTK_APP_ID: app.id, RTK_MEETING_ID: meeting.id, RTK_PRESET: PRESET_NAME }, null, 2));
+// Four neighborhood rooms, one meeting each (PRD01 D90). The first meeting created in task 9.1 ("Virtual Mart
+// chat room") becomes Toronto Downtown, so no live meeting is replaced.
+const ROOMS = [
+  ["downtown", "Virtual Mart: Toronto Downtown", "Virtual Mart chat room"],
+  ["north", "Virtual Mart: Toronto North"],
+  ["west", "Virtual Mart: Toronto West"],
+  ["east", "Virtual Mart: Toronto East"],
+];
+const ids = [];
+for (const [key, title, oldTitle] of ROOMS) {
+  const found = meetings.find((m) => m.title === title || (oldTitle && m.title === oldTitle));
+  // oxlint-disable-next-line no-await-in-loop -- four meetings, created once
+  const meeting = found ?? (await api("POST", `/${app.id}/meetings`, { title, ai_config: { transcription: { language: "en-US", keywords: ["Virtual Mart"], profanity_filter: false } } }));
+  if (!found) console.info(`created meeting ${title}`);
+  ids.push(`${key}:${meeting.id}`);
+}
+console.info(JSON.stringify({ RTK_APP_ID: app.id, RTK_ROOM_MEETINGS: ids.join(","), RTK_PRESET: PRESET_NAME }, null, 2));

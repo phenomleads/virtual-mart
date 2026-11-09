@@ -548,8 +548,7 @@
   gap: 8px;
   min-height: 0;
 }
-.checkout-items h3,
-.orders-list h3 {
+.checkout-items h3 {
   font-size: 24px;
 }
 .checkout-side {
@@ -593,6 +592,30 @@
   flex: none;
   accent-color: var(--d-gold);
 }
+.stage a {
+  color: var(--d-coupon);
+}
+.stage a.button-link {
+  display: inline-block;
+  text-align: center;
+  text-decoration: none;
+  border-radius: 12px;
+  border: 2px solid var(--d-edge);
+  background: var(--d-panel-2);
+  color: var(--d-text);
+  padding: 8px 14px;
+}
+.room-head {
+  font-size: 24px;
+  color: var(--d-gold);
+}
+.members {
+  margin: 6px 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 4px;
+  font-size: 19px;
+}
 .stage .link-btn {
   justify-self: start;
   border: 0;
@@ -608,19 +631,8 @@
   border-style: dashed;
   border-color: var(--d-edge);
 }
-.orders-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: grid;
-  gap: 10px;
-  align-content: start;
-}
-.orders-list > li,
-.order {
+/* Dark order card only inside the Stage (the Checkout confirmation); the dashboard uses the light page styles. */
+.stage .order {
   background: var(--d-panel-2);
   border: 2px solid var(--d-edge);
   border-radius: 14px;
@@ -629,15 +641,11 @@
   gap: 6px;
   font-size: 20px;
 }
-.orders-list .order {
-  border: 0;
-  padding: 0;
-}
-.order .sub {
+.stage .order .sub {
   font-size: 17px;
   color: var(--d-muted);
 }
-.order-total {
+.stage .order-total {
   font-size: 26px;
   font-weight: 800;
   color: var(--d-gold);

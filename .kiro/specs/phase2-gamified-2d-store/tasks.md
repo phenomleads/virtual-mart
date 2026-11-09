@@ -66,6 +66,21 @@ Each task cites the requirements it covers. Test online, not on localhost (user)
   - [ ] 8.3 (checklist written: e2e-checklist.md; waiting for the user's run) Phase 2 checklist for the user (VoiceOver on macOS, NVDA on Windows, two laptops for group delivery)
     - _Requirements: 11.3_
 
-- [ ] 10. PROPOSED (not approved yet): three fixed rooms replace open group deliveries (PRD01 D90); dashboard and family viewers (D91, D92) planned as their own spec
+- [x] 10. Addendum A: four neighborhood rooms replace open group deliveries (PRD01 D90), dashboard (D92); family viewers later (D91) (deploys 7d4a4f6d to 429dd6a5, 2026-11-09)
+  - [x] 10.1 `src/shared/rooms.ts` rules and property tests (room status, minute-rounded end)
+    - _Requirements: Addendum A 2-4, 24_
+  - [x] 10.2 Registry rooms: places, last call, leave, checkout in a room, shares, shared log; worker tests incl. 8 shoppers at once and the Property (never past the hour or over 5; each hour splits exactly $10.00)
+    - _Requirements: Addendum A 3-8, 11-13, 22, 26_
+  - [x] 10.3 Voice per room: meeting map, token only with a place, cap alarm at the room's end, kick on leave or move
+    - _Requirements: Addendum A 1, 20, 27_
+  - [x] 10.4 ShopperAgent: room or alone orders, voice checkout in a room, order status (waiting, on its way, delivered), one tab per username, room_line, dashboard RPCs
+    - _Requirements: Addendum A 5-7, 9-10, 16, 22, 25_
+  - [x] 10.5 Store page: Block party tab with room clock and members' orders, "Choose a room first", checkout with the room share, room-end notice, other-tab pause, shared log merge
+    - _Requirements: Addendum A 2, 8, 14, 15, 17, 22_
+  - [x] 10.6 Dashboard: rooms with Enter / Move / Leave and reopen notice, orders, allergies, New order; login goes there
+    - _Requirements: Addendum A 17, 18, 23_
+  - [x] 10.7 Online: store-ui 15/15, checkout with two shoppers in one room 19/19 (shares, members' orders, live transcription to the shared log, one tab), room limits on one room, axe-core 0 violations on 8 screens, eval 11/11, server cap alarm at the room's end fired on time (nocaps; the server's 31-minute idle backstop had already ended the voice visit)
+    - _Requirements: Addendum A 19_
+  - [ ] 10.8 User run of the checklist (e2e-checklist.md, sections D and E rewritten for rooms)
 
 - [ ] 9. Final checkpoint: PRD01, ADRs, evidence and both specs up to date; ask the user to review

@@ -1,10 +1,13 @@
 // Store screen panels (phase 2): Talk, Products, Cart. Plain regions with headings, no live regions (only
 // StatusAnnouncer speaks); every state is shown in text and shape as well as color. Pictures are decoration
 // (alt=""): the text on each card already says everything (Requirement 4.3).
+import { Link } from "@tanstack/react-router";
 import { useRef, useState, type KeyboardEvent } from "react";
 import { longDate, type Product } from "../../shared/catalog";
 import { formatDollars } from "../../shared/money";
+import { torontoTime } from "../../shared/orders";
 import { HST_PERCENT, unitPriceCents } from "../../shared/pricing";
+import { minutesLeftText, ROOM_MAX_PEOPLE, type RoomDetail } from "../../shared/rooms";
 import type { PttKey } from "../push-to-talk/ptt-machine";
 import type { RoomSnapshot } from "../room/room-controller";
 import { OPENING_MESSAGE, STAGE_TEXT, type Stage, type StoreSession, type StoreSnapshot, type Tab } from "./store-session";
@@ -55,7 +58,7 @@ export function TalkPanel({ snap, room, session }: { snap: StoreSnapshot; room: 
         </p>
       )}
       <div id="talk-panel" role="tabpanel" aria-labelledby={`tab-${snap.tab}`} className="talk-scroll">
-        {snap.tab === "assistant" ? <AssistantTalk snap={snap} /> : <RoomTalk room={room} />}
+        {snap.tab === "assistant" ? <AssistantTalk snap={snap} /> : <RoomTalk room={room} detail={snap.myRoom} clock={snap.clock} />}
       </div>
       <ol className="steps-row" aria-label="Steps of one request">
         {STEPS.map((s, i) => (
@@ -132,14 +135,36 @@ function AssistantTalk({ snap }: { snap: StoreSnapshot }) {
   );
 }
 
-function RoomTalk({ room }: { room: RoomSnapshot }) {
-  const status = { out: "You are not at the block party. Hold J or press the blue microphone to join.", joining: "Joining the block party...", in: room.talking ? "You are talking and listening." : "You are at the block party. Hold J or press the blue microphone to talk and listen." }[room.status];
+function RoomTalk({ room, detail, clock }: { room: RoomSnapshot; detail: RoomDetail | null; clock: number }) {
+  if (!detail)
+    return (
+      <div>
+        <p className="hearing">
+          You are not in a neighborhood room. Each room has its own block party, and neighbors in a room share one $10.00 delivery. Choose a room on your <Link to="/dashboard">dashboard</Link>.
+        </p>
+      </div>
+    );
+  const status = { out: "You are not in the voice chat. Hold J or press the blue microphone to join it.", joining: "Joining the block party...", in: room.talking ? "You are talking and listening." : "You are in the voice chat. Hold J or press the blue microphone to talk and listen." }[room.status];
+  const r = detail.room;
   return (
     <div>
+      <h3 className="room-head">
+        {r.name}: {minutesLeftText(r.endsAt, clock)}, ends at {torontoTime(r.endsAt)}
+      </h3>
       <p className="hearing">{status}</p>
+      <ul className="members" aria-label={`People in ${r.name}`}>
+        {detail.members.map((m) => (
+          <li key={m.username}>
+            <strong>{m.username}</strong>: {m.checkedOut ? `checked out${m.items ? `: ${m.items}` : ""}${m.itemsCents !== null ? ` (${formatDollars(m.itemsCents)} before delivery and tax)` : ""}` : "still shopping"}
+          </li>
+        ))}
+      </ul>
+      <p className="hearing">
+        {detail.members.length} of {ROOM_MAX_PEOPLE} places taken. {detail.checkedOut} order{detail.checkedOut === 1 ? "" : "s"} share the $10.00 delivery so far.
+      </p>
       {room.people.length > 0 && (
         <p className="people">
-          Here now ({room.people.length} of 10): {room.people.map((p) => `${p.name}${p.talking ? " (talking)" : ""}`).join(", ")}
+          In the voice chat now ({room.people.length}): {room.people.map((p) => `${p.name}${p.talking ? " (talking)" : ""}`).join(", ")}
         </p>
       )}
       {room.log.length === 0 ? (
@@ -361,9 +386,9 @@ export function CartPanel({ snap, session }: { snap: StoreSnapshot; session: Sto
         <button type="button" onClick={() => session.readCartAloud()}>
           <span aria-hidden="true">🔊 </span>Read my cart aloud
         </button>
-        <button type="button" onClick={() => session.openOrders()}>
-          <span aria-hidden="true">📦 </span>Your orders
-        </button>
+        <Link to="/dashboard" className="button-link">
+          <span aria-hidden="true">📦 </span>Orders and rooms
+        </Link>
       </div>
       <button type="button" className="checkout-btn" onClick={() => session.openCheckout()} disabled={lines.length === 0}>
         Go to checkout →

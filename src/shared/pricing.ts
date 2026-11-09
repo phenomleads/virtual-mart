@@ -42,7 +42,7 @@ export function cartTotals(cart: Cart, catalog: Catalog): CartTotals {
 
 /**
  * Splits a fee into whole-cent shares that add up exactly; the first shares take the leftover cents
- * (1000 among 3: 334, 333, 333). Used for group deliveries (Requirement 9.2).
+ * (1000 among 3: 334, 333, 333). Used for room deliveries (Addendum A item 5).
  */
 export function shareFee(feeCents: number, members: number): number[] {
   if (!Number.isSafeInteger(feeCents) || feeCents < 0 || !Number.isInteger(members) || members < 1) throw new RangeError("bad fee split");

@@ -1,49 +1,63 @@
-// RoomController: the block party in the browser (Requirement 10, 14). Built on the official RealtimeKit Core
-// SDK; only the official rtk-participants-audio component is used, for playback (the Core SDK does not play
-// remote audio, spike 03). Rules:
+// RoomController: the block party of the shopper's neighborhood room in the browser (Requirement 10, 14,
+// Addendum A). Built on the official RealtimeKit Core SDK; only the official rtk-participants-audio
+// component is used, for playback (the Core SDK does not play remote audio, spike 03). Rules:
 // - Hold J: your mic is on AND you hear the room. J released: mic off AND you hear nothing (D39).
 // - Hearing gate: each remote participant's audio track is enabled only while J is held.
 // - Mic changes go through MicQueue (one SDK call at a time).
 // - Joins and leaves appear in the chat log as text; they are never spoken (Q26).
-// - Caps: leave after 10 minutes without J, after 20 minutes in the room, and when the page closes. The
-//   server also removes the shopper after 20 minutes (ShopperAgent.endRoomVisit).
+// - Caps: leave after 10 minutes without J (the room place is kept; J joins again), when the room's hour
+//   ends, and when the page closes. The server also removes the shopper when the hour ends
+//   (ShopperAgent.endRoomVisit).
+// - Shared room log: each page sends only its own finished lines to the server (onOwnLine); on joining,
+//   the page loads the room's log from the server and merges it with what it heard (loadLog).
 import RealtimeKitClient from "@cloudflare/realtimekit";
 import { defineCustomElements } from "@cloudflare/realtimekit-ui/loader";
+import type { MyRoom, RoomLine } from "../../shared/rooms";
 import { TimerRegistry } from "../../shared/timers";
 import { api } from "../api";
 import { MicQueue } from "./mic-queue";
 
 export const ROOM_IDLE_MS = 10 * 60 * 1000;
-export const ROOM_MAX_MS = 20 * 60 * 1000;
-const MAX_LOG_LINES = 60;
+const MAX_LOG_LINES = 120;
+/** A server removal this close to the room's end is the end-of-hour removal. */
+const END_GRACE_MS = 30_000;
 
 type Meeting = Awaited<ReturnType<typeof RealtimeKitClient.init>>;
 type RemoteParticipant = ReturnType<Meeting["participants"]["joined"]["toArray"]>[number];
 
 export type RoomStatus = "out" | "joining" | "in";
-export type RoomLogLine = { id: string; kind: "said" | "joined" | "left" | "note"; who: string; text: string };
+export type RoomLogLine = { id: string; at: number; kind: "said" | "joined" | "left" | "note"; who: string; text: string };
 export type RoomSnapshot = { status: RoomStatus; talking: boolean; people: { name: string; talking: boolean }[]; log: RoomLogLine[] };
 
 export type RoomEvents = {
   /** A cap or the server ended the visit; the store speaks and shows this (Requirement 14.6, 14.7). */
   onLeftByCap: (message: string) => void;
   onProblem: (message: string) => void;
+  /** A finished line this shopper said, for the shared room log on the server. */
+  onOwnLine: (text: string) => void;
+  /** Someone joined, left or checked out: the room's member list may have changed. */
+  onRoomChanged: () => void;
 };
 
 let audioElementsDefined = false;
+const sameLine = (who: string, text: string) => `${who}\n${text}`;
 
 export class RoomController {
   #snap: RoomSnapshot = { status: "out", talking: false, people: [], log: [] };
   readonly #listeners = new Set<() => void>();
   readonly #timers = new TimerRegistry();
   readonly #events: RoomEvents;
+  readonly #username: string;
   #meeting: Meeting | null = null;
   #audio: (HTMLElement & { meeting?: Meeting }) | null = null;
   #holding = false;
   #mic: MicQueue | null = null;
   #lineSeq = 0;
+  /** The room whose voice chat this page is in. */
+  #room: MyRoom | null = null;
 
-  constructor(events: RoomEvents) {
+  constructor(username: string, events: RoomEvents) {
+    this.#username = username;
     this.#events = events;
   }
 
@@ -57,20 +71,21 @@ export class RoomController {
     return this.#snap.status === "in";
   }
 
-  /** Joins the default room (Requirement 10.11). Safe to call again while joining or in. */
+  /** Joins the voice chat of the shopper's room (Requirement 10.11). Safe to call again while joining or in. */
   async join(): Promise<boolean> {
     if (this.#snap.status !== "out") return this.#snap.status === "in";
     this.#update({ status: "joining" });
     const res = await api.roomToken();
     if (!res.ok) {
       this.#update({ status: "out" });
-      this.#events.onProblem(res.message); // full room, hourly limit, or unavailable (10.12)
+      this.#events.onProblem(res.message); // no room, hourly limit, or unavailable (10.12)
       return false;
     }
     try {
       const meeting = await RealtimeKitClient.init({ authToken: res.token, defaults: { audio: false, video: false } });
       await meeting.join();
       this.#meeting = meeting;
+      this.#room = res.room;
       this.#wire(meeting);
       this.#mountAudio(meeting);
       this.#mic = new MicQueue(
@@ -81,8 +96,10 @@ export class RoomController {
       this.#setHearing(false);
       this.#update({ status: "in" });
       this.#renderPeople();
-      this.#note("You joined the block party.");
-      this.#timers.once("room-max", ROOM_MAX_MS, () => void this.leave("You left the block party after 20 minutes. Hold J to join again."));
+      this.#note(`You joined the ${res.room.name} block party.`);
+      // cost-cap: one-shot at the room's end (at most 1 hour); cleared in leave(). Silent: the store page
+      // says that the room's hour ended (StoreSession room-end timer).
+      this.#timers.once("room-end", Math.max(0, res.room.endsAt - Date.now()), () => void this.leave());
       this.#resetIdle();
       return true;
     } catch (err) {
@@ -113,11 +130,12 @@ export class RoomController {
     if (this.#meeting) this.#resetIdle();
   }
 
-  /** Leaves the room. `capMessage` is set when a cap ended the visit (spoken and shown by the store). */
+  /** Leaves the voice chat. `capMessage` is set when a cap ended the visit (spoken and shown by the store). */
   async leave(capMessage?: string): Promise<void> {
     this.#timers.clearAll();
     const meeting = this.#meeting;
     this.#meeting = null;
+    this.#room = null;
     this.#holding = false;
     this.#mic = null;
     if (this.#audio) {
@@ -138,15 +156,31 @@ export class RoomController {
     }
   }
 
-  /** Tells everyone at the block party about a group delivery (no-op when not in the room). */
+  /** Tells everyone at the block party about a checkout in the room (no-op when not in the voice chat). */
   async notify(text: string): Promise<void> {
     const meeting = this.#meeting;
     if (!meeting) return;
     try {
-      await meeting.participants.broadcastMessage("vm_group", { text });
+      await meeting.participants.broadcastMessage("vm_room", { text });
     } catch {
-      // A missed notice is not an error for the shopper: the group is still listed on the Checkout screen.
+      // A missed notice is not an error for the shopper: the room's member list shows the order too.
     }
+  }
+
+  /**
+   * Merges the room's log from the server with the lines this page heard. Server lines are the record;
+   * a line heard here but not on the server yet (sent a moment ago) is kept. Notes stay. Sorted by time.
+   */
+  loadLog(lines: readonly RoomLine[]): void {
+    const server = new Set(lines.map((l) => sameLine(l.who, l.text)));
+    const kept = this.#snap.log.filter((l) => l.kind !== "said" || !server.has(sameLine(l.who, l.text)));
+    const fromServer: RoomLogLine[] = lines.map((l) => ({ id: this.#nextId(), at: l.at, kind: "said", who: l.who, text: l.text }));
+    this.#update({ log: [...kept, ...fromServer].toSorted((a, b) => a.at - b.at).slice(-MAX_LOG_LINES) });
+  }
+
+  /** The shopper's room changed (left, hour ended, or another room): the old room's lines go. */
+  clearLog(): void {
+    this.#update({ log: [] });
   }
 
   dispose(): void {
@@ -165,28 +199,38 @@ export class RoomController {
       this.#gate(p);
       this.#line("joined", p.name, `${p.name} joined the block party.`);
       this.#renderPeople();
+      this.#events.onRoomChanged();
     });
     joined.on("participantLeft", (p: RemoteParticipant) => {
       this.#line("left", p.name, `${p.name} left the block party.`);
       this.#renderPeople();
+      this.#events.onRoomChanged();
     });
     joined.on("audioUpdate", (p: RemoteParticipant) => {
       this.#gate(p);
       this.#renderPeople();
     });
-    // Group delivery notices (Requirement 9.3): sent by the shopper's own page; everyone in the room, including
-    // the sender, receives them once (realtimekit/collaboration/message-broadcast.mdx).
+    // Checkout notices: sent by the shopper's own page; everyone in the room, including the sender,
+    // receives them once (realtimekit/collaboration/message-broadcast.mdx).
     meeting.participants.on("broadcastedMessage", ({ type, payload }: { type: string; payload: Record<string, unknown> }) => {
-      if (type === "vm_group" && typeof payload.text === "string") this.#note(payload.text.slice(0, 300));
+      if (type !== "vm_room" || typeof payload.text !== "string") return;
+      this.#note(payload.text.slice(0, 300));
+      this.#events.onRoomChanged();
     });
-    // Final transcript lines from RealtimeKit transcription (Requirement 10.9); kept in this page only.
+    // Final transcript lines from RealtimeKit transcription (Requirement 10.9). Every page hears every line;
+    // only the speaker's own page sends it to the server, which tags it with the speaker's username.
     meeting.ai.on("transcript", (t) => {
-      if (t.isPartialTranscript || !t.transcript.trim()) return;
-      this.#line("said", t.name, t.transcript.trim());
+      const text = t.transcript.trim();
+      if (t.isPartialTranscript || !text) return;
+      this.#line("said", t.name, text);
+      if (t.customParticipantId === this.#username) this.#events.onOwnLine(text.slice(0, 300));
     });
     meeting.self.on("roomLeft", ({ state }: { state: string }) => {
       if (this.#meeting !== meeting) return; // we left ourselves
-      const message = state === "kicked" ? "You left the block party after 20 minutes. Hold J to join again." : "You are no longer in the block party. Hold J to join again.";
+      const room = this.#room;
+      // Removed by the server at the room's end: the store page says so itself (room-end timer).
+      if (state === "kicked" && room && Date.now() >= room.endsAt - END_GRACE_MS) return void this.leave();
+      const message = state === "kicked" ? "You left the block party voice chat because you left your room on the dashboard." : "You are no longer in the block party. Hold J to join again.";
       void this.leave(message);
     });
   }
@@ -213,7 +257,8 @@ export class RoomController {
   }
 
   #resetIdle(): void {
-    this.#timers.once("room-idle", ROOM_IDLE_MS, () => void this.leave("You left the block party after 10 minutes without holding J. Hold J to join again."));
+    // cost-cap: ROOM_IDLE_MS, one-shot; replaced on each J release, cleared in leave()
+    this.#timers.once("room-idle", ROOM_IDLE_MS, () => void this.leave("You left the block party voice chat after 10 minutes without holding J. You are still in your room: hold J to join again."));
   }
 
   #renderPeople(): void {
@@ -227,9 +272,13 @@ export class RoomController {
     this.#line("note", "", text);
   }
 
-  #line(kind: RoomLogLine["kind"], who: string, text: string): void {
+  #nextId(): string {
     this.#lineSeq += 1;
-    this.#update({ log: [...this.#snap.log, { id: `l${this.#lineSeq}`, kind, who, text }].slice(-MAX_LOG_LINES) });
+    return `l${this.#lineSeq}`;
+  }
+
+  #line(kind: RoomLogLine["kind"], who: string, text: string): void {
+    this.#update({ log: [...this.#snap.log, { id: this.#nextId(), at: Date.now(), kind, who, text }].slice(-MAX_LOG_LINES) });
   }
 
   #update(patch: Partial<RoomSnapshot>): void {

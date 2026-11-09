@@ -8,9 +8,10 @@ import { withVoice, WorkersAIFluxSTT, WorkersAITTS, type VoiceTurnContext } from
 import { applyCartChange, cartItemCount } from "../shared/cart";
 import { formatDollars } from "../shared/money";
 import { cartTotals, hstCents, unitPriceCents } from "../shared/pricing";
-import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, isOrderRequest, torontoDay, totalWithDelivery, MAX_ORDERS_KEPT, memberShare, orderTotals, ORDER_RETENTION_MS, torontoTime, type DeliveryRequest, type Order, type OrderView, type Payment } from "../shared/orders";
-import { ALLERGENS, normalizeAllergens, type Catalog, type Product } from "../shared/catalog";
-import { ALLERGY_QUESTION, cartStatusLine, isNewRequest, questionFor, resolveAnswer, type ShopperState } from "../shared/conversation";
+import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, isOrderRequest, torontoDay, totalWithDelivery, MAX_ORDERS_KEPT, orderTotals, ORDER_RETENTION_MS, torontoTime, type DeliveryRequest, type Order, type OrderView, type Payment } from "../shared/orders";
+import { ALLERGENS, normalizeAllergens, type Allergen, type Catalog, type Product } from "../shared/catalog";
+import { ROOM_HOUR_MS, type RoomKey } from "../shared/rooms";
+import { ALLERGY_QUESTION, cartStatusLine, isNewRequest, questionFor, resolveAnswer, type Pending, type ShopperState } from "../shared/conversation";
 import { ClientMessage, type CartView, type ServerMessage } from "../shared/protocol";
 import { rewriteForSpeech } from "../shared/speech-rewriter";
 import { TimerRegistry } from "../shared/timers";
@@ -36,14 +37,22 @@ const IDLE_MESSAGE = "You were away for 30 minutes, so Virtual Mart paused. Pres
 const HOUR_MESSAGE = "You've been in the store for an hour, so Virtual Mart paused. Press any key to keep shopping.";
 const TOO_MANY = "That's a lot of questions for one hour. Please take a short break and try again.";
 
-export type RoomRecord = { participantId: string | null; hourStart: number; joins: number; capScheduleId: string | null };
+/**
+ * Block party voice. Each neighborhood room has its own RealtimeKit meeting, and a participant record
+ * belongs to one meeting, so the record id is kept per room. `meetingKey`: the room whose voice chat the
+ * shopper last joined (where a cap kick goes). hourStart and joins: the hourly join limit.
+ */
+export type RoomRecord = { participants: Partial<Record<RoomKey, string>>; meetingKey: RoomKey | null; hourStart: number; joins: number; capScheduleId: string | null };
+const EMPTY_ROOM: RoomRecord = { participants: {}, meetingKey: null, hourStart: 0, joins: 0, capScheduleId: null };
 export type ShopperRecord = ShopperState & { orders: Order[]; orderNoticeDay: string; lastSeenAt: number; lastActiveAt: number; idleCheckIds: string[]; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord };
 export const MAX_ROOM_JOINS_PER_HOUR = 60; // Requirement 1.6
-export const ROOM_SERVER_CAP_S = 20 * 60; // Requirement 14.5: server ends a room visit after 20 minutes
+// Requirement 14.5 as changed by Addendum A item 20: the server ends a voice visit when the room's hour
+// ends (at most ROOM_HOUR_MS after a join), instead of after 20 minutes.
+const OTHER_TAB_MESSAGE = "Virtual Mart opened in another tab with your name, so this tab stopped. Use the other tab, or press any key to shop here instead.";
 type ConnState = { connectedAt: number; mode: "hold" | "flux" };
 type Hold = { holding: boolean; parts: string[] };
 
-const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, orders: [], orderNoticeDay: "", lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: { participantId: null, hourStart: 0, joins: 0, capScheduleId: null } };
+const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, orders: [], orderNoticeDay: "", lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: EMPTY_ROOM };
 const HISTORY_MESSAGES = 6; // enough for "add one" after a question; less means fewer stale answers copied
 // Code-written failure lines are kept out of the model's history: models copied them into later answers
 // (2026-11-06: after one apology, every reply started "I am sorry, I am having trouble").
@@ -67,6 +76,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     } else if (Object.keys(EMPTY).some((k) => !(k in this.state))) {
       this.setState({ ...EMPTY, ...this.state }); // state saved before a field was added
     }
+    // Before the neighborhood rooms there was one meeting and one participant id; that record is not reused.
+    const savedRoom: Partial<RoomRecord> = this.state.room;
+    if (!savedRoom.participants) this.setState({ ...this.state, room: { ...EMPTY_ROOM, hourStart: savedRoom.hourStart ?? 0, joins: savedRoom.joins ?? 0 } });
     // Allergy lists saved with the phase 1 names ("peanut", "egg") use Health Canada names now (D77).
     const saved = this.state.allergies;
     if (saved && saved.some((a) => !(ALLERGENS as readonly string[]).includes(a))) this.setState({ ...this.state, allergies: normalizeAllergens(saved) });
@@ -86,6 +98,13 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   override async onConnect(connection: Connection<ConnState>, _ctx: ConnectionContext): Promise<void> {
     const now = Date.now();
     connection.setState({ connectedAt: now, mode: "hold" });
+    // One store tab per username (MAX_TABS_PER_USERNAME = 1, Addendum A item 16): the new tab replaces the
+    // old ones. The old page stops on the message or on close code 4004 and does not reconnect by itself.
+    for (const other of this.getConnections()) {
+      if (other.id === connection.id) continue;
+      this.#send(other, { type: "vm_refused", reason: "other_tab", message: OTHER_TAB_MESSAGE });
+      other.close(4004, "other tab");
+    }
     this.setState({ ...this.state, lastSeenAt: now, lastActiveAt: now });
     this.#send(connection, this.#stateMessage());
     await this.#reportTabs();
@@ -175,14 +194,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
       case "place_order":
         void this.#checkout(connection, msg.data.delivery, msg.data.payment);
         return;
-      case "orders_get":
-        void this.#sendOrders(connection);
-        return;
-      case "groups_get":
-        void this.#sendGroups(connection);
-        return;
-      case "group_leave":
-        void this.#leaveGroup(connection, msg.data.orderId);
+      case "room_line":
+        // The Registry tags the line with this shopper's username, so a page cannot speak for someone else.
+        void this.env.Registry.getByName("main").appendRoomLine(this.name, msg.data.text, Date.now());
         return;
     }
   }
@@ -251,11 +265,14 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   #onItsWayNotice(): string {
     const today = torontoDay(Date.now());
     if (this.state.orderNoticeDay === today) return "";
+    const now = Date.now();
     const todays = (this.state.orders ?? []).filter((o) => torontoDay(o.placedAt) === today);
     const last = todays[0];
     if (!last) return "";
     this.setState({ ...this.state, orderNoticeDay: today });
-    const which = todays.length === 1 ? `Your order ${last.id.split("").join(" ")} is` : `Your ${todays.length} orders from today are`;
+    // A room order waits for its room's hour to end before it goes to the store (Addendum A item 11).
+    if (last.delivery.kind === "room" && now < last.delivery.endsAt) return `Your order ${spell(last.id)} goes to the store with your ${last.delivery.roomName} neighbors' orders at ${torontoTime(last.delivery.endsAt)}, and will be delivered ${DELIVERY_TIME_TEXT}. `;
+    const which = todays.length === 1 ? `Your order ${spell(last.id)} is` : `Your ${todays.length} orders from today are`;
     return `${which} on its way and will be delivered ${DELIVERY_TIME_TEXT}. `;
   }
 
@@ -283,10 +300,11 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
         const { value: answer, model } = await withFallback(this.env.AI, (m, s) => classifyAnswer(m, s, pending, question, text), { timeoutMs: CLASSIFY_TIMEOUT_MS, parent: signal });
         const t = resolveAnswer(state, answer, catalog);
         if (t.effect === "place_order") {
-          const placed = await this.#placeOrder({ kind: "alone" }, "on_delivery");
+          const request: DeliveryRequest = pending.kind === "place_order" && pending.room ? { kind: "room" } : { kind: "alone" };
+          const placed = await this.#placeOrder(request, "on_delivery");
           const reply = placed.ok ? placed.spoken : placed.message;
           this.#finish(text, { ...t.state, cart: this.state.cart }, reply, model, []);
-          if (placed.ok) this.#broadcast({ type: "vm_order", order: placed.view, spoken: placed.spoken, notice: null });
+          if (placed.ok) this.#broadcast({ type: "vm_order", order: placed.view, spoken: placed.spoken, notice: placed.notice });
           yield reply;
           return;
         }
@@ -302,8 +320,11 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
       }
       if (isOrderRequest(text)) {
         const empty = state.cart.length === 0;
-        const reply = empty ? "Your cart is empty, so there is nothing to order yet. What can I find for you?" : `${cartReadout(state, catalog)} ${questionFor({ kind: "place_order", unclear: 0 }, catalog, allergies)}`;
-        this.#finish(text, empty ? state : { ...state, pending: { kind: "place_order", unclear: 0 } }, reply, "none (code)", []);
+        // In a room and not checked out yet: the order shares that room's delivery (Addendum A item 5).
+        const mine = empty ? null : (await this.env.Registry.getByName("main").roomsOverview(this.name, Date.now())).mine;
+        const ask: Pending = mine && !mine.checkedOut ? { kind: "place_order", unclear: 0, room: mine.name } : { kind: "place_order", unclear: 0 };
+        const reply = empty ? "Your cart is empty, so there is nothing to order yet. What can I find for you?" : `${cartReadout(state, catalog)} ${questionFor(ask, catalog, allergies)}`;
+        this.#finish(text, empty ? state : { ...state, pending: ask }, reply, "none (code)", []);
         yield reply;
         return;
       }
@@ -337,24 +358,58 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
 
   // ---- Block party (Requirement 10, 14; called by the Worker over RPC) ---------------------------------
 
-  /** Join token for the default block party. Admission (room size) is checked by the Registry first. */
-  async joinRoom(): Promise<{ ok: true; token: string } | { ok: false; reason: "rate_limited" }> {
+  /**
+   * Join token for the voice chat of the shopper's room. The Worker checks first that the shopper holds a
+   * place in that room (Registry), so the room size is the Registry's place limit. `endsAt` is the end of
+   * the room's hour: the server removes the shopper from the voice chat then, whatever the browser does.
+   */
+  async joinRoom(key: RoomKey, endsAt: number): Promise<{ ok: true; token: string } | { ok: false; reason: "rate_limited" | "ended" }> {
     const now = Date.now();
+    if (endsAt <= now) return { ok: false, reason: "ended" };
     const room = now - this.state.room.hourStart >= HOUR_MS ? { ...this.state.room, hourStart: now, joins: 0 } : this.state.room;
     if (room.joins >= MAX_ROOM_JOINS_PER_HOUR) return { ok: false, reason: "rate_limited" };
-    const { participantId, token } = await joinToken(await roomConfig(this.env), this.name, room.participantId);
-    if (room.capScheduleId) await this.cancelSchedule(room.capScheduleId);
-    // cost-cap: ROOM_SERVER_CAP_S (20 min), one-shot; endRoomVisit never schedules again
-    const cap = await this.schedule(ROOM_SERVER_CAP_S, "endRoomVisit");
-    this.setState({ ...this.state, lastActiveAt: now, room: { ...room, joins: room.joins + 1, participantId, capScheduleId: cap.id } });
+    // Still in another room's voice chat (changed rooms on the dashboard): leave it first.
+    if (room.meetingKey && room.meetingKey !== key) await this.endRoomVisit();
+    const { participantId, token } = await joinToken(await roomConfig(this.env, key), this.name, room.participants[key] ?? null);
+    const capId = this.state.room.capScheduleId;
+    if (capId) await this.cancelSchedule(capId);
+    // cost-cap: one-shot at the room's end, at most ROOM_HOUR_MS away (Math.min below); endRoomVisit never schedules again
+    const cap = await this.schedule(new Date(Math.min(endsAt, now + ROOM_HOUR_MS)), "endRoomVisit");
+    this.setState({ ...this.state, lastActiveAt: now, room: { ...room, participants: { ...room.participants, [key]: participantId }, meetingKey: key, joins: room.joins + 1, capScheduleId: cap.id } });
     return { ok: true, token };
   }
 
-  /** The shopper left by themselves: the server cap is no longer needed. */
+  /**
+   * The page left the voice chat by itself. The cap stays scheduled: a page could keep its token and stay,
+   * and the one alarm at the room's end costs nothing worth saving.
+   */
   async leaveRoom(): Promise<void> {
-    const id = this.state.room.capScheduleId;
-    if (id) await this.cancelSchedule(id);
-    this.setState({ ...this.state, room: { ...this.state.room, capScheduleId: null } });
+    this.setState({ ...this.state, lastActiveAt: Date.now() });
+  }
+
+  /** The shopper left their room or moved to another one on the dashboard: end any voice visit now. */
+  async roomChanged(key: RoomKey | null): Promise<void> {
+    const current = this.state.room.meetingKey;
+    if (current && current !== key) await this.endRoomVisit();
+  }
+
+  // ---- Dashboard (Addendum A item 18, D92; called by the Worker over RPC) --------------------------
+
+  async getOrderViews(): Promise<OrderView[]> {
+    return this.#orderViews();
+  }
+
+  getProfile(): { allergies: Allergen[] | null } {
+    return { allergies: this.state.allergies };
+  }
+
+  /** Allergies changed on the dashboard. A waiting allergy question is answered by this. */
+  setAllergies(allergies: Allergen[]): Allergen[] {
+    const saved = normalizeAllergens(allergies);
+    const pending = this.state.pending?.kind === "allergy_question" || this.state.pending?.kind === "allergy_confirm" ? null : this.state.pending;
+    this.setState({ ...this.state, allergies: saved, pending, lastActiveAt: Date.now() });
+    this.#broadcast(this.#stateMessage());
+    return saved;
   }
 
   /**
@@ -364,23 +419,24 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
    */
   async forgetShopper(): Promise<void> {
     for (const c of this.getConnections()) c.close(4003, "account removed");
-    try {
-      const id = this.state.room.participantId;
-      if (id) await kick(await roomConfig(this.env), id);
-    } catch (err) {
-      console.error(JSON.stringify({ event: "forget_kick_failed", cause: String(err) }));
-    }
+    await this.endRoomVisit();
     await this.destroy();
   }
 
-  /** Scheduled 20 minutes after a join: removes the shopper from the room whatever the browser does. */
+  /**
+   * Scheduled for the end of the room's hour at each join (and called when the shopper leaves or changes
+   * rooms): removes the shopper from that room's voice chat whatever the browser does. Never schedules.
+   */
   async endRoomVisit(): Promise<void> {
-    this.setState({ ...this.state, room: { ...this.state.room, capScheduleId: null } });
-    const id = this.state.room.participantId;
-    if (!id) return;
+    const key = this.state.room.meetingKey;
+    const capId = this.state.room.capScheduleId;
+    this.setState({ ...this.state, room: { ...this.state.room, meetingKey: null, capScheduleId: null } });
+    if (capId) await this.cancelSchedule(capId); // no-op when this call is that alarm
+    const id = key ? this.state.room.participants[key] : undefined;
+    if (!key || !id) return;
     try {
-      const removed = await kick(await roomConfig(this.env), id);
-      console.info(JSON.stringify({ event: "room_cap_kick", removed }));
+      const removed = await kick(await roomConfig(this.env, key), id);
+      console.info(JSON.stringify({ event: "room_cap_kick", room: key, removed }));
     } catch (err) {
       // Logged, not thrown: a thrown alarm would be retried. The next join schedules a new cap anyway.
       console.error(JSON.stringify({ event: "room_cap_kick_failed", cause: String(err) }));
@@ -409,32 +465,39 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     if (this.state.cart.length === 0) return { ok: false, message: "Your cart is empty, so there is nothing to order yet." };
     const now = Date.now();
     const registry = this.env.Registry.getByName("main");
+    const id = `VM-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+    const lines = this.#cartView(catalog).lines;
     let delivery: Order["delivery"] = { kind: "alone" };
     let fee = DELIVERY_FEE_CENTS;
-    let members: number | null = null;
+    let roomOrders: number | null = null;
     let notice: string | null = null;
-    if (request.kind === "new_group") {
-      const g = await registry.openGroup(this.name, now);
-      delivery = { kind: "group", groupId: g.id, closesAt: g.closesAt };
-      members = 1;
-      notice = `${this.name} started a group delivery. Neighbors can join until ${torontoTime(g.closesAt)} to share the $10.00 fee: hold J or open Go to checkout.`;
-    } else if (request.kind === "join") {
-      const g = await registry.joinGroup(request.groupId, this.name, now);
-      if (!g.ok) return { ok: false, message: g.reason === "full" ? "That group delivery is full: it has 10 neighbors. Choose another, or deliver alone." : "That group delivery has closed. Choose another, or deliver alone." };
-      delivery = { kind: "group", groupId: request.groupId, closesAt: g.closesAt };
-      members = g.members;
-      fee = memberShare(g.index, g.members);
-      notice = `${this.name} joined a group delivery: ${g.members} of 10 neighbors now share the $10.00 fee.`;
+    if (request.kind === "room") {
+      // Recorded in the room first, so an order is never kept for a room that refused it.
+      const items = lines.map((l) => `${l.quantity} × ${l.shortName}`).join(", ");
+      const r = await registry.checkoutInRoom(this.name, id, items, orderTotals(this.state.cart, catalog, 0).itemsCents, now);
+      if (!r.ok)
+        return {
+          ok: false,
+          message: r.reason === "checked_out" ? "You already placed an order in this room's hour. This order can be delivered to you alone instead." : "You are not in a neighborhood room right now, so there is no shared delivery. Choose a room on your dashboard, or deliver alone.",
+        };
+      delivery = { kind: "room", hourId: r.room.hourId, roomName: r.room.name, endsAt: r.room.endsAt };
+      fee = r.shareNowCents;
+      roomOrders = r.orders;
+      notice = `${this.name} checked out: ${r.orders} order${r.orders === 1 ? "" : "s"} in ${r.room.name} now share the $10.00 delivery, sent to the store at ${torontoTime(r.room.endsAt)}.`;
     }
     const totals = orderTotals(this.state.cart, catalog, fee);
-    const order: Order = { id: `VM-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, placedAt: now, lines: this.#cartView(catalog).lines, ...totals, delivery, deliveryFeeCents: fee, payment };
+    const order: Order = { id, placedAt: now, lines, ...totals, delivery, deliveryFeeCents: fee, payment };
     const kept = [order, ...(this.state.orders ?? [])].filter((o) => now - o.placedAt < ORDER_RETENTION_MS).slice(0, MAX_ORDERS_KEPT);
     this.setState({ ...this.state, cart: [], pending: null, orders: kept, lastActiveAt: now });
     this.#broadcast(this.#stateMessage());
     const paid = payment === "on_delivery" ? "paid when it arrives" : "paid with the demo card";
-    const how = delivery.kind === "alone" ? "delivered to you alone" : `in a group delivery that takes neighbors until ${torontoTime(delivery.closesAt)}; your delivery share is ${formatDollars(fee)} now and gets smaller as neighbors join`;
-    const spoken = `Thank you. Order ${order.id.split("").join(" ")} is placed: ${totals.itemCount} item${totals.itemCount === 1 ? "" : "s"}, ${formatDollars(order.totalCents)} with tax, ${how}, ${paid}. It will be delivered ${DELIVERY_TIME_TEXT}.`;
-    return { ok: true, view: { ...order, currentFeeCents: fee, currentTaxCents: order.taxCents, currentTotalCents: order.totalCents, groupMembers: members, groupOpen: delivery.kind === "group", onItsWay: true }, spoken, notice };
+    const how =
+      delivery.kind === "room"
+        ? `shared with your ${delivery.roomName} neighbors. Your delivery share is ${formatDollars(fee)} now and gets smaller if more neighbors check out before ${torontoTime(delivery.endsAt)}, when the room's orders go to the store`
+        : "delivered to you alone";
+    const spoken = `Thank you. Order ${id.split("").join(" ")} is placed: ${totals.itemCount} item${totals.itemCount === 1 ? "" : "s"}, ${formatDollars(order.totalCents)} with tax, ${paid}, ${how}. It will be delivered ${DELIVERY_TIME_TEXT}.`;
+    const view: OrderView = { ...order, currentFeeCents: fee, currentTaxCents: order.taxCents, currentTotalCents: order.totalCents, roomOrders, feeFinal: delivery.kind !== "room", status: delivery.kind === "room" ? "waiting" : "on_its_way" };
+    return { ok: true, view, spoken, notice };
   }
 
   async #checkout(connection: Connection, request: DeliveryRequest, payment: Payment): Promise<void> {
@@ -446,41 +509,22 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     this.#send(connection, { type: "vm_order", order: placed.view, spoken: placed.spoken, notice: placed.notice });
   }
 
-  /** "Your orders": group shares are read now, so a neighbor joining or leaving shows at once. */
+  /** "Your orders": room shares are read now, so a neighbor checking out shows at once. */
   async #orderViews(): Promise<OrderView[]> {
-    const orders = (this.state.orders ?? []).filter((o) => Date.now() - o.placedAt < ORDER_RETENTION_MS);
-    const ids = orders.flatMap((o) => (o.delivery.kind === "group" ? [o.delivery.groupId] : []));
-    const shares = ids.length ? await this.env.Registry.getByName("main").groupShares(ids, this.name, Date.now()) : {};
-    return orders.map((o) => {
-      const g = o.delivery.kind === "group" ? shares[o.delivery.groupId] : undefined;
-      const fee = g?.shareCents ?? o.deliveryFeeCents;
-      const now = totalWithDelivery(o.itemsCents, fee);
-      return { ...o, taxCents: o.taxCents ?? 0, currentFeeCents: fee, currentTaxCents: now.taxCents, currentTotalCents: now.totalCents, groupMembers: g?.members ?? null, groupOpen: g?.open ?? false, onItsWay: torontoDay(o.placedAt) === torontoDay(Date.now()) };
+    const now = Date.now();
+    const today = torontoDay(now);
+    const orders = (this.state.orders ?? []).filter((o) => now - o.placedAt < ORDER_RETENTION_MS);
+    const ids = [...new Set(orders.flatMap((o) => (o.delivery.kind === "room" ? [o.delivery.hourId] : [])))];
+    const shares = ids.length ? await this.env.Registry.getByName("main").hourShares(ids, this.name, now) : {};
+    return orders.map((o): OrderView => {
+      const s = o.delivery.kind === "room" ? shares[o.delivery.hourId] : undefined;
+      const fee = s?.shareCents ?? o.deliveryFeeCents;
+      const final = o.delivery.kind !== "room" || !s || s.final;
+      const sentAt = o.delivery.kind === "room" ? o.delivery.endsAt : o.placedAt;
+      const t = totalWithDelivery(o.itemsCents, fee);
+      const status = !final ? "waiting" : torontoDay(sentAt) === today ? "on_its_way" : "delivered";
+      return { ...o, taxCents: o.taxCents ?? 0, currentFeeCents: fee, currentTaxCents: t.taxCents, currentTotalCents: t.totalCents, roomOrders: s?.orders ?? null, feeFinal: final, status };
     });
-  }
-
-  async #sendOrders(connection: Connection): Promise<void> {
-    this.#send(connection, { type: "vm_orders", orders: await this.#orderViews() });
-  }
-
-  async #sendGroups(connection: Connection): Promise<void> {
-    const groups = await this.env.Registry.getByName("main").openGroups(Date.now());
-    this.#send(connection, { type: "vm_groups", groups });
-  }
-
-  /** Leaving a group before it closes: this order gets its own $10.00 delivery (Requirement 9.4). */
-  async #leaveGroup(connection: Connection, orderId: string): Promise<void> {
-    const order = (this.state.orders ?? []).find((o) => o.id === orderId);
-    if (!order || order.delivery.kind !== "group") return;
-    const left = await this.env.Registry.getByName("main").leaveGroup(order.delivery.groupId, this.name, Date.now());
-    if (!left) {
-      this.#send(connection, { type: "vm_status", text: "That group delivery has already closed, so your order stays in it." });
-      return;
-    }
-    const alone: Order = { ...order, delivery: { kind: "alone" }, deliveryFeeCents: DELIVERY_FEE_CENTS, ...totalWithDelivery(order.itemsCents, DELIVERY_FEE_CENTS) };
-    this.setState({ ...this.state, orders: (this.state.orders ?? []).map((o) => (o.id === orderId ? alone : o)) });
-    this.#send(connection, { type: "vm_status", text: `You left the group delivery. Order ${orderId} now has its own delivery for $10.00.` });
-    await this.#sendOrders(connection);
   }
 
   #countTurn(): boolean {
@@ -548,6 +592,11 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     // Both tabs of one username share one assistant and cart (D45).
     this.broadcast(JSON.stringify(msg));
   }
+}
+
+/** "V M - A B C" so text-to-speech reads an order number letter by letter. */
+function spell(id: string): string {
+  return id.split("").join(" ");
 }
 
 function isCartQuestion(text: string): boolean {

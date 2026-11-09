@@ -136,6 +136,20 @@ Stored in the Registry Durable Object (shared by all shoppers, already sleeps be
 - If a member leaves before the group closes, the share is recomputed for the rest (9.4).
 - Block party notice (9.3): the browser of the shopper who opens or joins a group sends a RealtimeKit broadcast message to the room (`meeting.participants.broadcastMessage`, Core SDK; to verify in the docs before building). Shoppers in the room see "Joan started a group delivery: $10.00 shared, 1 of 10" in the Block party log. Shoppers not in the room see open groups on the Checkout screen.
 
+### Addendum A design: neighborhood rooms and dashboard (built 2026-11-09, requirements Addendum A)
+
+Replaces the group delivery design above (its Registry tables `groups` and `group_members` are no longer used and are left in place).
+
+- Rules in one pure module, `src/shared/rooms.ts`: the 4 rooms, `ROOM_MAX_PEOPLE` 5, `ROOM_LAST_CALL_MS` 10 minutes, `roomEndsAt(start)` (1 hour, rounded down to the minute), `roomStatus(key, endsAt, people, now)` (open, full, last call, reopen time), `minutesLeftText`.
+- Registry tables: `room_hours(id, room, started_at, ends_at)`, `room_members(hour_id, username, joined_at, left_at, order_id, order_items, order_items_cents, checked_out_at)`, `room_log(hour_id, at, username, text)`. Methods: `roomsOverview`, `enterRoom` (starts the hour if the room is empty; refuses full, last call, or already checked out elsewhere; leaves the caller's other room), `leaveRoom` (only before checkout), `roomDetail` (members, their orders, share now, log), `checkoutInRoom`, `hourShares`, `appendRoomLine`. No alarms: every answer is worked out from the time of the call; rows are deleted on later calls (log after 1 day, hours and members after 30 days). The Registry handles one call at a time, so two shoppers cannot take the last place together (tested with 8 at once).
+- Fee: `shareFee(1000, orders)` by checkout order, read again whenever orders are shown; final when the hour ends.
+- Voice chat: one RealtimeKit meeting per room (`RTK_ROOM_MEETINGS`). `POST /api/room/token` only for a shopper with a place; `ShopperAgent.joinRoom(key, endsAt)` keeps one participant id per room and sets one alarm at the room's end (cost cap, replaces the 20-minute alarm); `roomChanged` kicks at once when the shopper leaves or moves.
+- Worker routes (all behind the session check): `GET /api/rooms`, `GET /api/rooms/mine`, `POST /api/rooms/enter`, `POST /api/rooms/leave`, `POST /api/room/token`, `POST /api/room/leave`, `GET /api/orders`, `GET` and `POST /api/profile`.
+- One tab per username: `ShopperAgent.onConnect` sends `vm_refused` `other_tab` to older connections and closes them with code 4004; the old page pauses on either signal and does not reconnect by itself (a key press takes the store back). `admitTab` lets the shopper's own tab in; others count against 20.
+- Shared room log: the page sends `room_line` (its own final transcript lines, matched by `customParticipantId`) on the store socket; ShopperAgent passes it to the Registry with its own name. `RoomController.loadLog` merges server lines with heard lines (same speaker and text = one line), sorted by time.
+- Browser timers (all one-shot through the TimerRegistry, capped by the room's end): store page minute clock and room-end notice; dashboard minute clock and reopen notice. Cleared on pause, hidden tab and page close.
+- Dashboard: `src/client/routes/dashboard.tsx` with `DashboardModel` (snapshot for React, its own Status_Announcer). Login goes there; New order goes to `/`, which sends the tab through setup when needed.
+
 ### Your orders, retention
 
 Orders live in the ShopperAgent's SQLite and follow the phase 1 30-day rule (deleted with cart and allergies after 30 days without a visit).

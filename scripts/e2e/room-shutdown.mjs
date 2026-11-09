@@ -7,8 +7,9 @@
 //   idle    - keeps the tab open and untouched (browser should leave the room after 10 minutes)
 //   frozen  - freezes the page (headless Chrome kept running its timers, so this did not test the server)
 //   nocaps  - the page's long timers (9 minutes or more) never fire, like a broken or hacked page; only the
-//             server's 20-minute alarm can remove it from the block party
-// Usage: SITE_PASSWORD=... node scripts/e2e/room-shutdown.mjs <username> <close|crash|idle|frozen|nocaps> <voice.wav> [minutes]
+//             server's alarm at the end of the room's hour can remove it from the block party
+// The shopper enters ROOM (default Toronto West) first; the block party belongs to a room.
+// Usage: SITE_PASSWORD=... [ROOM="Toronto West"] node scripts/e2e/room-shutdown.mjs <username> <close|crash|idle|frozen|nocaps> <voice.wav> [minutes]
 import { launchChrome, logger, openStore } from "./chrome-session.mjs";
 
 const [user, mode, wav, minutesArg] = process.argv.slice(2);
@@ -27,10 +28,17 @@ await page.addInitScript((noCaps) => {
     window.setTimeout = ((fn, ms, ...args) => (Number(ms) >= 9 * 60_000 ? 0 : real(fn, ms, ...args)));
   }
 }, mode === "nocaps");
-await openStore(page, user, process.env.SITE_PASSWORD, log);
+// The block party belongs to a neighborhood room (Addendum A): enter one first.
+await openStore(page, user, process.env.SITE_PASSWORD, log, process.env.ROOM ?? "Toronto West");
 const blue = page.getByRole("button", { name: "Talk at the block party" });
 await blue.click();
-await page.locator("p", { hasText: /You are talking and listening/ }).waitFor({ timeout: 30_000 });
+await page
+  .locator("p", { hasText: /You are talking and listening/ })
+  .waitFor({ timeout: 30_000 })
+  .catch(async (err) => {
+    log(`problem shown: ${await page.locator(".problem-box").innerText().catch(() => "(none)")}`);
+    throw err;
+  });
 log("joined the block party and talking");
 await page.waitForTimeout(3_000);
 await blue.click();

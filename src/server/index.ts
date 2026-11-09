@@ -7,7 +7,9 @@ import { z } from "zod";
 import { normalizeUsername } from "../shared/username";
 import { loadProducts } from "./catalog-repo";
 import { passwordMatches } from "./password";
-import { liveParticipants, roomConfig } from "./realtime";
+import { ALLERGENS } from "../shared/catalog";
+import { torontoTime } from "../shared/orders";
+import { isRoomKey, ROOM_MAX_PEOPLE } from "../shared/rooms";
 import { MAX_TABS_PER_USERNAME, MAX_TABS_TOTAL, MAX_USERNAMES } from "./registry";
 import { adminAuthorized } from "./admin";
 import { endSession, readSession, startSession } from "./session";
@@ -97,44 +99,81 @@ app.get("/api/session", (c) => c.json({ ok: true, username: c.get("username") })
 
 app.get("/api/catalog", async (c) => c.json({ ok: true, products: await loadProducts(c.env.DB) }));
 
-// Block party join token (Requirement 10.3, 10.11-10.13, 1.6). Tokens are minted on the server only.
+// ---- Neighborhood rooms (PRD01 D90, phase 2 requirements Addendum A) ---------------------------------
+const RoomBody = z.object({ room: z.string().max(20) });
+const NO_ROOM = "Choose a room first to talk with your neighbors. Rooms are on your dashboard.";
+const ENTER_REFUSED = {
+  full: (room: string, at: string) => `${room} is full: ${ROOM_MAX_PEOPLE} neighbors are in it. It opens again at ${at}.`,
+  last_call: (room: string, at: string) => `${room} takes no new neighbors in the last 10 minutes of its hour. It opens again at ${at}.`,
+  checked_out: (room: string, at: string) => `You already placed an order in ${room}, so your place there is held until ${at}. You can enter another room after that.`,
+} as const;
+
+app.get("/api/rooms", async (c) => c.json({ ok: true, ...(await c.env.Registry.getByName("main").roomsOverview(c.get("username"), Date.now())) }));
+
+app.get("/api/rooms/mine", async (c) => c.json({ ok: true, detail: await c.env.Registry.getByName("main").roomDetail(c.get("username"), Date.now()) }));
+
+app.post("/api/rooms/enter", async (c) => {
+  const body = RoomBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success || !isRoomKey(body.data.room)) return c.json({ ok: false, message: "That room does not exist. Choose one of the four rooms." }, 400);
+  const username = c.get("username");
+  const result = await c.env.Registry.getByName("main").enterRoom(username, body.data.room, Date.now());
+  if (!result.ok) return c.json({ ok: false, message: ENTER_REFUSED[result.reason](result.room, result.reopensAt ? torontoTime(result.reopensAt) : "the end of its hour"), reopensAt: result.reopensAt }, 409);
+  await c.env.ShopperAgent.getByName(username).roomChanged(result.room.key); // leaves another room's voice chat
+  return c.json({ ok: true, room: result.room });
+});
+
+app.post("/api/rooms/leave", async (c) => {
+  const username = c.get("username");
+  const left = await c.env.Registry.getByName("main").leaveRoom(username, Date.now());
+  if (left) await c.env.ShopperAgent.getByName(username).roomChanged(null);
+  return left ? c.json({ ok: true }) : c.json({ ok: false, message: "You can't leave now: you are not in a room, or you already placed an order there (orders are final)." }, 409);
+});
+
+// Block party join token (Requirement 10.3, 10.11-10.13, 1.6). Only for a shopper who holds a place in a
+// room; the room's place limit (ROOM_MAX_PEOPLE) is the voice chat's size limit. Tokens are minted here only.
 app.post("/api/room/token", async (c) => {
   const username = c.get("username");
-  let live: number;
+  const { mine } = await c.env.Registry.getByName("main").roomsOverview(username, Date.now());
+  if (!mine) return c.json({ ok: false, reason: "no_room", message: NO_ROOM }, 409);
   try {
-    live = await liveParticipants(await roomConfig(c.env));
-  } catch (err) {
-    console.error(JSON.stringify({ event: "room_status_failed", cause: String(err) }));
-    return c.json({ ok: false, message: "The block party is not available right now. Please try again in a minute." }, 503);
-  }
-  const registry = c.env.Registry.getByName("main");
-  const slot = await registry.reserveRoomSlot(username, live, Date.now());
-  if (!slot.ok) return c.json({ ok: false, message: "The block party is full: 10 people are in it. Please try again later." }, 409);
-  try {
-    const join = await c.env.ShopperAgent.getByName(username).joinRoom();
+    const join = await c.env.ShopperAgent.getByName(username).joinRoom(mine.key, mine.endsAt);
     if (!join.ok) {
-      await registry.releaseRoomSlot(username);
+      if (join.reason === "ended") return c.json({ ok: false, reason: "no_room", message: NO_ROOM }, 409);
       return c.json({ ok: false, message: "That's a lot of block party visits for one hour. Please take a break and try again later." }, 429);
     }
-    return c.json({ ok: true, token: join.token });
+    return c.json({ ok: true, token: join.token, room: mine });
   } catch (err) {
-    await registry.releaseRoomSlot(username);
-    console.error(JSON.stringify({ event: "room_join_failed", cause: String(err) }));
+    console.error(JSON.stringify({ event: "room_join_failed", room: mine.key, cause: String(err) }));
     return c.json({ ok: false, message: "The block party is not available right now. Please try again in a minute." }, 503);
   }
 });
 
 app.post("/api/room/leave", async (c) => {
-  const username = c.get("username");
-  await Promise.all([c.env.ShopperAgent.getByName(username).leaveRoom(), c.env.Registry.getByName("main").releaseRoomSlot(username)]);
+  await c.env.ShopperAgent.getByName(c.get("username")).leaveRoom();
   return c.json({ ok: true });
 });
 
-/** Whether one more store tab may open for this username (Requirement 1.6: 2 per username, 20 in all). */
+// ---- Dashboard (D92): orders and allergies --------------------------------------------------------
+const ProfileBody = z.object({ allergies: z.array(z.enum(ALLERGENS)).max(ALLERGENS.length) });
+
+app.get("/api/orders", async (c) => c.json({ ok: true, orders: await c.env.ShopperAgent.getByName(c.get("username")).getOrderViews() }));
+
+app.get("/api/profile", async (c) => c.json({ ok: true, ...(await c.env.ShopperAgent.getByName(c.get("username")).getProfile()) }));
+
+app.post("/api/profile", async (c) => {
+  const body = ProfileBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ ok: false, message: "Those allergies could not be saved. Please choose from the list and try again." }, 400);
+  return c.json({ ok: true, allergies: await c.env.ShopperAgent.getByName(c.get("username")).setAllergies(body.data.allergies) });
+});
+
+/**
+ * Whether a store tab may open (Requirement 1.6, Addendum A item 16). The shopper's own tab is always let
+ * in: it replaces the old one (ShopperAgent.onConnect, MAX_TABS_PER_USERNAME), so it adds no tab. Others
+ * count against the 20 tabs in all.
+ */
 async function admitTab(env: Env, username: string): Promise<string | null> {
   const [own, total] = await Promise.all([env.ShopperAgent.getByName(username).connectionCount(), env.Registry.getByName("main").totalTabs(Date.now())]);
-  if (own >= MAX_TABS_PER_USERNAME) return "Virtual Mart is already open in two tabs with your name. Close one of them, then reload this page.";
-  if (total >= MAX_TABS_TOTAL) return "Virtual Mart is busy: 20 tabs are open. Please try again in a few minutes.";
+  if (own < MAX_TABS_PER_USERNAME && total >= MAX_TABS_TOTAL) return "Virtual Mart is busy: 20 tabs are open. Please try again in a few minutes.";
   return null;
 }
 

@@ -1,0 +1,158 @@
+// DashboardModel: data and timers for the dashboard page (D92, Addendum A items 2, 4, 17, 18). React reads
+// a snapshot (useSyncExternalStore). Two one-shot timers, both capped by a room's end (at most 1 hour):
+// the minute clock while any room has a clock, and the reopen notice for a room that is full or in last
+// call. No server timer: the reopen time is known when the rooms are read.
+import type { Allergen } from "../../shared/catalog";
+import type { OrderView } from "../../shared/orders";
+import { ROOM_HOUR_MS, type MyRoom, type RoomKey, type RoomView } from "../../shared/rooms";
+import { TimerRegistry } from "../../shared/timers";
+import { api } from "../api";
+import { say } from "../speech";
+import { Announcer } from "../status/announcer";
+
+const MINUTE_MS = 60_000;
+
+export type DashboardSnapshot = {
+  loaded: boolean;
+  rooms: RoomView[];
+  mine: MyRoom | null;
+  orders: OrderView[];
+  allergies: Allergen[] | null;
+  /** The time the room clocks were last worked out. */
+  clock: number;
+  busy: boolean;
+  problem: string | null;
+  /** The last thing that went well ("Allergies saved."), shown next to the control. */
+  note: string | null;
+};
+
+export class DashboardModel {
+  readonly announcer = new Announcer();
+  #snap: DashboardSnapshot = { loaded: false, rooms: [], mine: null, orders: [], allergies: null, clock: 0, busy: false, problem: null, note: null };
+  readonly #listeners = new Set<() => void>();
+  readonly #timers = new TimerRegistry();
+  #open = false;
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.#listeners.add(fn);
+    return () => this.#listeners.delete(fn);
+  };
+  getSnapshot = (): DashboardSnapshot => this.#snap;
+
+  /** No side effects in the constructor (React StrictMode); open() loads, dispose() clears every timer. */
+  open(): void {
+    if (this.#open) return;
+    this.#open = true;
+    void this.#loadAll();
+  }
+
+  dispose(): void {
+    this.#open = false;
+    this.#timers.clearAll();
+  }
+
+  async enter(key: RoomKey): Promise<void> {
+    this.#update({ busy: true, problem: null, note: null });
+    const res = await api.enterRoom(key);
+    if (!res.ok) {
+      this.#update({ busy: false });
+      this.#problem(res.message);
+      await this.loadRooms();
+      return;
+    }
+    await this.loadRooms();
+    this.#done(`You are in ${res.room.name} until the end of its hour. Choose New order to shop; hold J in the store to talk with your neighbors.`);
+  }
+
+  async leave(): Promise<void> {
+    const name = this.#snap.mine?.name ?? "the room";
+    this.#update({ busy: true, problem: null, note: null });
+    const res = await api.leaveRoom();
+    if (!res.ok) {
+      this.#update({ busy: false });
+      this.#problem(res.message);
+      return;
+    }
+    await this.loadRooms();
+    this.#done(`You left ${name}. Your place there is free for someone else.`);
+  }
+
+  async saveAllergies(allergies: Allergen[]): Promise<void> {
+    this.#update({ busy: true, problem: null, note: null });
+    const res = await api.saveAllergies(allergies);
+    if (!res.ok) {
+      this.#update({ busy: false });
+      this.#problem(res.message);
+      return;
+    }
+    this.#update({ allergies: res.allergies });
+    this.#done(res.allergies.length ? `Allergies saved: ${res.allergies.join(", ")}. The store will warn you about these.` : "Saved: no food allergies.");
+  }
+
+  async loadRooms(): Promise<void> {
+    const res = await api.rooms();
+    if (!this.#open) return;
+    if (!res.ok) return this.#problem(res.message);
+    this.#update({ rooms: res.rooms, mine: res.mine, clock: Date.now() });
+    this.#scheduleTimers(res.rooms);
+  }
+
+  async #loadAll(): Promise<void> {
+    const [orders, profile] = await Promise.all([api.orders(), api.profile(), this.loadRooms()]);
+    if (!this.#open) return;
+    this.#update({ loaded: true, orders: orders.ok ? orders.orders : [], allergies: profile.ok ? profile.allergies : null });
+    if (!orders.ok) this.#problem(orders.message);
+  }
+
+  #scheduleTimers(rooms: RoomView[]): void {
+    const now = Date.now();
+    this.#timers.clear("clock");
+    this.#timers.clear("reopen");
+    const ends = rooms.flatMap((r) => (r.endsAt && r.endsAt > now ? [r.endsAt] : []));
+    if (ends.length) this.#tick(Math.max(...ends));
+    // Only for a shopper waiting for a place: someone already in a room is not told about others.
+    if (this.#snap.mine) return;
+    const closed = rooms.filter((r) => !r.open && r.reopensAt && r.reopensAt > now);
+    if (!closed.length) return;
+    const at = Math.min(...closed.map((r) => r.reopensAt ?? Number.MAX_SAFE_INTEGER));
+    const names = closed.filter((r) => r.reopensAt === at).map((r) => r.name);
+    // cost-cap: one-shot at a room's reopen time, at most ROOM_HOUR_MS away; cleared in dispose()
+    this.#timers.once("reopen", Math.min(at - now, ROOM_HOUR_MS), () => {
+      const text = `${names.join(" and ")} ${names.length === 1 ? "is" : "are"} open again. You can enter now.`;
+      void this.loadRooms();
+      this.#done(text, true);
+    });
+  }
+
+  /** A minute clock that stops at `until` (the latest room end): a capped chain of one-shot timers. */
+  #tick(until: number): void {
+    const now = Date.now();
+    if (now >= until) return;
+    // cost-cap: one-shot, at most a minute; the chain stops at the latest room end (until); cleared in dispose()
+    this.#timers.once("clock", Math.min(until - now, MINUTE_MS - (now % MINUTE_MS)), () => {
+      const at = Date.now();
+      this.#update({ clock: at });
+      // A room's hour just ended: read the rooms again (that also schedules the next clock).
+      if (this.#snap.rooms.some((r) => r.endsAt !== null && r.endsAt <= at)) void this.loadRooms();
+      else this.#tick(until);
+    });
+  }
+
+  /** Shown, and read by the screen reader; `speak` also says it aloud (reopen notice, Addendum A item 17). */
+  #done(text: string, speak = false): void {
+    this.#update({ busy: false, note: text });
+    this.announcer.say(text);
+    if (speak) void say(text);
+  }
+
+  #problem(text: string): void {
+    this.#update({ problem: text });
+    this.announcer.say(text);
+    void say(text);
+  }
+
+  #update(patch: Partial<DashboardSnapshot>): void {
+    this.#snap = { ...this.#snap, ...patch };
+    for (const fn of this.#listeners) fn();
+  }
+}

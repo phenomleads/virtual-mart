@@ -68,6 +68,20 @@ input {
   min-width: 18rem;
 }
 
+input.checkbox {
+  display: inline-block;
+  min-width: 0;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: 0 0.4rem 0 0;
+  vertical-align: middle;
+}
+
+fieldset {
+  border: 0.15rem solid var(--border);
+  border-radius: 0.6rem;
+}
+
 .hint {
   color: var(--text-muted);
 }

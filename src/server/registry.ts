@@ -2,14 +2,13 @@
 // the IP for 15 minutes). Requirement 1.2, 1.9. Calls are handled one at a time by the platform, so the
 // checks below cannot race. No alarms: old rows are deleted on the next call.
 import { DurableObject } from "cloudflare:workers";
-import { GROUP_MAX_MEMBERS, GROUP_OPEN_MS, ORDER_RETENTION_MS, memberShare, type GroupView } from "../shared/orders";
+import { ORDER_RETENTION_MS, memberShare } from "../shared/orders";
+import { isRoomKey, ROOM_KEYS, ROOM_LOG_KEEP_MS, ROOM_LOG_MAX_LINES, roomEndsAt, roomName, roomStatus, type MyRoom, type RoomDetail, type RoomKey, type RoomView } from "../shared/rooms";
 
-export const MAX_USERNAMES = 15; // PRD01 D66 (was 10); the block party stays at 10 people
+export const MAX_USERNAMES = 15; // PRD01 D66 (was 10)
 export const MAX_FAILED_LOGINS = 10;
 export const LOCK_WINDOW_MS = 15 * 60 * 1000;
-export const MAX_ROOM_PEOPLE = 10;
-export const ROOM_RESERVATION_MS = 30_000;
-export const MAX_TABS_PER_USERNAME = 2;
+export const MAX_TABS_PER_USERNAME = 1; // one store tab per username (Addendum A item 16); a new tab replaces the old
 export const MAX_TABS_TOTAL = 20;
 export const TAB_ROW_TTL_MS = 2 * 60 * 60 * 1000;
 
@@ -21,26 +20,12 @@ export class Registry extends DurableObject<Env> {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL)`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS failed_logins (ip TEXT NOT NULL, at INTEGER NOT NULL)`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS ip_locks (ip TEXT PRIMARY KEY, until INTEGER NOT NULL)`);
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS room_reservations (username TEXT PRIMARY KEY, until INTEGER NOT NULL)`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS tabs (username TEXT PRIMARY KEY, count INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
-    // Group deliveries (phase 2 Requirement 9). Open while now < closes_at and under 10 members; checked when
-    // read, never by an alarm (Requirement 12.2). Rows stay 30 days so "Your orders" can show the final share.
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS groups (id TEXT PRIMARY KEY, opened_by TEXT NOT NULL, opened_at INTEGER NOT NULL, closes_at INTEGER NOT NULL)`);
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS group_members (group_id TEXT NOT NULL, username TEXT NOT NULL, joined_at INTEGER NOT NULL, PRIMARY KEY (group_id, username))`);
-  }
-
-  /**
-   * Block party admission (Requirement 10.12, 10.13). `live` is the room's live participant count. Calls run
-   * one at a time, and a granted join holds a reservation for ROOM_RESERVATION_MS (the time a browser
-   * needs to join), so two people asking at once when 9 are inside cannot both get in.
-   */
-  reserveRoomSlot(username: string, live: number, now: number): { ok: true } | { ok: false; reason: "room_full" } {
-    const sql = this.ctx.storage.sql;
-    sql.exec(`DELETE FROM room_reservations WHERE until <= ?`, now);
-    const others = sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM room_reservations WHERE username <> ?`, username).one().n;
-    if (live + others >= MAX_ROOM_PEOPLE) return { ok: false, reason: "room_full" };
-    sql.exec(`INSERT OR REPLACE INTO room_reservations (username, until) VALUES (?, ?)`, username, now + ROOM_RESERVATION_MS);
-    return { ok: true };
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS room_hours (id TEXT PRIMARY KEY, room TEXT NOT NULL, started_at INTEGER NOT NULL, ends_at INTEGER NOT NULL)`);
+    ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS room_members (hour_id TEXT NOT NULL, username TEXT NOT NULL, joined_at INTEGER NOT NULL, left_at INTEGER, order_id TEXT, order_items TEXT, order_items_cents INTEGER, checked_out_at INTEGER, PRIMARY KEY (hour_id, username))`,
+    );
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS room_log (hour_id TEXT NOT NULL, at INTEGER NOT NULL, username TEXT NOT NULL, text TEXT NOT NULL)`);
   }
 
   /**
@@ -72,81 +57,157 @@ export class Registry extends DurableObject<Env> {
     const existed = sql.exec(`SELECT 1 FROM users WHERE username = ?`, username).toArray().length > 0;
     sql.exec(`DELETE FROM users WHERE username = ?`, username);
     sql.exec(`DELETE FROM tabs WHERE username = ?`, username);
-    sql.exec(`DELETE FROM room_reservations WHERE username = ?`, username);
+    sql.exec(`UPDATE room_members SET left_at = ? WHERE username = ? AND left_at IS NULL AND checked_out_at IS NULL`, Date.now(), username);
     return existed;
   }
 
-  /** Starts a group delivery with this shopper as its first member. */
-  openGroup(username: string, now: number): { id: string; closesAt: number; members: number } {
-    this.#forgetOldGroups(now);
-    const id = `G${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    const closesAt = now + GROUP_OPEN_MS;
-    this.ctx.storage.sql.exec(`INSERT INTO groups (id, opened_by, opened_at, closes_at) VALUES (?, ?, ?, ?)`, id, username, now, closesAt);
-    this.ctx.storage.sql.exec(`INSERT INTO group_members (group_id, username, joined_at) VALUES (?, ?, ?)`, id, username, now);
-    return { id, closesAt, members: 1 };
+  // ---- Neighborhood rooms (PRD01 D90, requirements Addendum A) ------------------------------------
+  // An hour row is created when the first person enters a room; the room is "in its hour" while now <
+  // ends_at. Members hold their place until the hour ends (left_at stays null), unless they leave before
+  // checking out. Nothing runs on a timer: every answer is worked out from the clock here (Requirement 12.2).
+  // Old tables "groups" and "room_reservations" from earlier versions are no longer used (left in place).
+
+  /** The room picker: each room's clock, head count and whether it takes new people; plus the caller's place. */
+  roomsOverview(username: string, now: number): { rooms: RoomView[]; mine: MyRoom | null } {
+    this.#forgetOldRooms(now);
+    const rooms = ROOM_KEYS.map((key) => {
+      const h = this.#currentHour(key, now);
+      return roomStatus(key, h ? h.ends_at : null, h ? this.#people(h.id) : 0, now);
+    });
+    return { rooms, mine: this.#mine(username, now) };
   }
 
-  /** Joins an open group. Joining twice is fine (same place in the group). */
-  joinGroup(id: string, username: string, now: number): { ok: true; closesAt: number; members: number; index: number } | { ok: false; reason: "closed" | "full" } {
+  /** Takes a place in a room (starting its hour if it is empty). Leaves another room first if allowed. */
+  enterRoom(username: string, key: RoomKey, now: number): { ok: true; room: MyRoom } | { ok: false; reason: "full" | "last_call" | "checked_out"; reopensAt: number | null; room: string } {
+    const mine = this.#mine(username, now);
+    if (mine?.key === key) return { ok: true, room: mine };
+    if (mine?.checkedOut) return { ok: false, reason: "checked_out", reopensAt: mine.endsAt, room: mine.name };
+    const h = this.#currentHour(key, now);
+    const status = roomStatus(key, h ? h.ends_at : null, h ? this.#people(h.id) : 0, now);
+    if (!status.open) return { ok: false, reason: status.why === "full" ? "full" : "last_call", reopensAt: status.reopensAt, room: status.name };
+    if (mine) this.leaveRoom(username, now);
     const sql = this.ctx.storage.sql;
-    const g = sql.exec<{ closes_at: number }>(`SELECT closes_at FROM groups WHERE id = ?`, id).toArray()[0];
-    if (!g || now >= g.closes_at) return { ok: false, reason: "closed" };
-    const names = this.#members(id);
-    let closesAt = g.closes_at;
-    if (!names.includes(username)) {
-      if (names.length >= GROUP_MAX_MEMBERS) return { ok: false, reason: "full" };
-      sql.exec(`INSERT INTO group_members (group_id, username, joined_at) VALUES (?, ?, ?)`, id, username, now);
-      names.push(username);
-      // Each new neighbor keeps the group open for another 30 minutes (user, 2026-11-08, option a).
-      closesAt = now + GROUP_OPEN_MS;
-      sql.exec(`UPDATE groups SET closes_at = ? WHERE id = ?`, closesAt, id);
+    let hourId = h?.id;
+    if (!hourId) {
+      hourId = `${key}-${now}`;
+      sql.exec(`INSERT INTO room_hours (id, room, started_at, ends_at) VALUES (?, ?, ?, ?)`, hourId, key, now, roomEndsAt(now));
     }
-    return { ok: true, closesAt, members: names.length, index: names.indexOf(username) };
+    sql.exec(`INSERT OR REPLACE INTO room_members (hour_id, username, joined_at, left_at) VALUES (?, ?, ?, NULL)`, hourId, username, now);
+    const room = this.#mine(username, now);
+    if (!room) throw new Error("room place was not saved");
+    return { ok: true, room };
   }
 
-  /** Leaves a group before it closes; the fee is shared again among the rest (Requirement 9.4). */
-  leaveGroup(id: string, username: string, now: number): boolean {
-    const g = this.ctx.storage.sql.exec<{ closes_at: number }>(`SELECT closes_at FROM groups WHERE id = ?`, id).toArray()[0];
-    if (!g || now >= g.closes_at) return false;
-    this.ctx.storage.sql.exec(`DELETE FROM group_members WHERE group_id = ? AND username = ?`, id, username);
+  /** Leaves a room before checking out; the place frees up (Addendum A item 13). Checked-out places stay. */
+  leaveRoom(username: string, now: number): boolean {
+    const mine = this.#mine(username, now);
+    if (!mine || mine.checkedOut) return false;
+    this.ctx.storage.sql.exec(`UPDATE room_members SET left_at = ? WHERE hour_id = ? AND username = ?`, now, mine.hourId, username);
     return true;
   }
 
-  /** Groups a shopper may join now, newest first, with the share they would pay. */
-  openGroups(now: number): GroupView[] {
-    this.#forgetOldGroups(now);
-    const rows = this.ctx.storage.sql.exec<{ id: string; opened_by: string; closes_at: number }>(`SELECT id, opened_by, closes_at FROM groups WHERE closes_at > ? ORDER BY opened_at DESC`, now).toArray();
-    return rows
-      .map((r) => ({ id: r.id, openedBy: r.opened_by, closesAt: r.closes_at, members: this.#members(r.id).length }))
-      .filter((g) => g.members > 0 && g.members < GROUP_MAX_MEMBERS)
-      .map((g) => ({ ...g, shareIfJoinCents: memberShare(g.members, g.members + 1) }));
+  /** What everyone in the caller's room sees: members, their orders, the shared fee now, the voice log. */
+  roomDetail(username: string, now: number): RoomDetail | null {
+    const room = this.#mine(username, now);
+    if (!room) return null;
+    const rows = this.ctx.storage.sql
+      .exec<{ username: string; order_items: string | null; order_items_cents: number | null; checked_out_at: number | null }>(
+        `SELECT username, order_items, order_items_cents, checked_out_at FROM room_members WHERE hour_id = ? AND left_at IS NULL ORDER BY joined_at, username`,
+        room.hourId,
+      )
+      .toArray();
+    const members = rows.map((r) => ({ username: r.username, checkedOut: r.checked_out_at !== null, items: r.order_items, itemsCents: r.order_items_cents }));
+    const checkedOut = members.filter((m) => m.checkedOut).length;
+    const log = this.ctx.storage.sql
+      .exec<{ at: number; username: string; text: string }>(`SELECT at, username, text FROM room_log WHERE hour_id = ? ORDER BY at, rowid`, room.hourId)
+      .toArray()
+      .map((r) => ({ at: r.at, who: r.username, text: r.text }));
+    // A shopper who has not checked out sees the share they would pay if they checked out now.
+    const shareNowCents = memberShare(room.checkedOut ? this.#checkoutIndex(room.hourId, username) : checkedOut, room.checkedOut ? checkedOut : checkedOut + 1);
+    return { room, members, checkedOut, shareNowCents, log };
   }
 
-  /** For "Your orders": each group's member count and this shopper's share now. */
-  groupShares(ids: string[], username: string, now: number): Record<string, { members: number; open: boolean; shareCents: number | null }> {
-    const out: Record<string, { members: number; open: boolean; shareCents: number | null }> = {};
-    for (const id of ids) {
-      const g = this.ctx.storage.sql.exec<{ closes_at: number }>(`SELECT closes_at FROM groups WHERE id = ?`, id).toArray()[0];
-      if (!g) continue;
-      const names = this.#members(id);
-      const index = names.indexOf(username);
-      out[id] = { members: names.length, open: now < g.closes_at, shareCents: index < 0 ? null : memberShare(index, names.length) };
+  /** Records a placed order in the shopper's room hour. The order waits until the hour ends. */
+  checkoutInRoom(username: string, orderId: string, items: string, itemsCents: number, now: number): { ok: true; room: MyRoom; shareNowCents: number; orders: number } | { ok: false; reason: "no_room" | "checked_out" } {
+    const mine = this.#mine(username, now);
+    if (!mine) return { ok: false, reason: "no_room" };
+    if (mine.checkedOut) return { ok: false, reason: "checked_out" };
+    this.ctx.storage.sql.exec(
+      `UPDATE room_members SET order_id = ?, order_items = ?, order_items_cents = ?, checked_out_at = ? WHERE hour_id = ? AND username = ?`,
+      orderId,
+      items.slice(0, 500),
+      itemsCents,
+      now,
+      mine.hourId,
+      username,
+    );
+    const orders = this.#checkedOutCount(mine.hourId);
+    return { ok: true, room: { ...mine, checkedOut: true }, shareNowCents: memberShare(this.#checkoutIndex(mine.hourId, username), orders), orders };
+  }
+
+  /** For "Your orders": the shopper's share in each room hour, and whether it is final (the hour ended). */
+  hourShares(hourIds: string[], username: string, now: number): Record<string, { orders: number; final: boolean; shareCents: number; endsAt: number }> {
+    const out: Record<string, { orders: number; final: boolean; shareCents: number; endsAt: number }> = {};
+    for (const id of hourIds) {
+      const h = this.ctx.storage.sql.exec<{ ends_at: number }>(`SELECT ends_at FROM room_hours WHERE id = ?`, id).toArray()[0];
+      if (!h) continue;
+      const orders = this.#checkedOutCount(id);
+      out[id] = { orders, final: now >= h.ends_at, shareCents: memberShare(this.#checkoutIndex(id, username), orders), endsAt: h.ends_at };
     }
     return out;
   }
 
-  #members(id: string): string[] {
-    return this.ctx.storage.sql.exec<{ username: string }>(`SELECT username FROM group_members WHERE group_id = ? ORDER BY joined_at, username`, id).toArray().map((r) => r.username);
+  /** A finished line said by this shopper at their room's block party (shared log, user 2026-11-08). */
+  appendRoomLine(username: string, text: string, now: number): boolean {
+    const mine = this.#mine(username, now);
+    const clean = text.replace(/\s+/g, " ").trim().slice(0, 300);
+    if (!mine || !clean) return false;
+    const sql = this.ctx.storage.sql;
+    const n = sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM room_log WHERE hour_id = ?`, mine.hourId).one().n;
+    if (n >= ROOM_LOG_MAX_LINES) return false;
+    sql.exec(`INSERT INTO room_log (hour_id, at, username, text) VALUES (?, ?, ?, ?)`, mine.hourId, now, username, clean);
+    return true;
   }
 
-  #forgetOldGroups(now: number): void {
+  #currentHour(key: RoomKey, now: number): { id: string; ends_at: number } | undefined {
+    return this.ctx.storage.sql.exec<{ id: string; ends_at: number }>(`SELECT id, ends_at FROM room_hours WHERE room = ? AND ends_at > ? ORDER BY started_at DESC LIMIT 1`, key, now).toArray()[0];
+  }
+
+  #people(hourId: string): number {
+    return this.ctx.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM room_members WHERE hour_id = ? AND left_at IS NULL`, hourId).one().n;
+  }
+
+  #mine(username: string, now: number): MyRoom | null {
+    const r = this.ctx.storage.sql
+      .exec<{ id: string; room: string; ends_at: number; checked_out_at: number | null }>(
+        `SELECT h.id, h.room, h.ends_at, m.checked_out_at FROM room_members m JOIN room_hours h ON h.id = m.hour_id WHERE m.username = ? AND m.left_at IS NULL AND h.ends_at > ? ORDER BY h.started_at DESC LIMIT 1`,
+        username,
+        now,
+      )
+      .toArray()[0];
+    if (!r || !isRoomKey(r.room)) return null;
+    return { key: r.room, name: roomName(r.room), hourId: r.id, endsAt: r.ends_at, checkedOut: r.checked_out_at !== null };
+  }
+
+  #checkedOutCount(hourId: string): number {
+    return this.ctx.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM room_members WHERE hour_id = ? AND checked_out_at IS NOT NULL`, hourId).one().n;
+  }
+
+  /** 0-based order of the shopper's checkout in the hour; the first take the leftover cents of the split. */
+  #checkoutIndex(hourId: string, username: string): number {
+    const names = this.ctx.storage.sql
+      .exec<{ username: string }>(`SELECT username FROM room_members WHERE hour_id = ? AND checked_out_at IS NOT NULL ORDER BY checked_out_at, username`, hourId)
+      .toArray()
+      .map((r) => r.username);
+    return Math.max(0, names.indexOf(username));
+  }
+
+  #forgetOldRooms(now: number): void {
+    const sql = this.ctx.storage.sql;
+    sql.exec(`DELETE FROM room_log WHERE hour_id IN (SELECT id FROM room_hours WHERE ends_at < ?)`, now - ROOM_LOG_KEEP_MS);
     const old = now - ORDER_RETENTION_MS;
-    this.ctx.storage.sql.exec(`DELETE FROM group_members WHERE group_id IN (SELECT id FROM groups WHERE closes_at < ?)`, old);
-    this.ctx.storage.sql.exec(`DELETE FROM groups WHERE closes_at < ?`, old);
-  }
-
-  releaseRoomSlot(username: string): void {
-    this.ctx.storage.sql.exec(`DELETE FROM room_reservations WHERE username = ?`, username);
+    sql.exec(`DELETE FROM room_members WHERE hour_id IN (SELECT id FROM room_hours WHERE ends_at < ?)`, old);
+    sql.exec(`DELETE FROM room_hours WHERE ends_at < ?`, old);
   }
 
   signIn(username: string, ip: string, passwordOk: boolean, now: number): SignInResult {

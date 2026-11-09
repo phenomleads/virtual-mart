@@ -35,7 +35,8 @@
   "vars": {
     "CF_ACCOUNT_ID": "3c698eddbe5f501b68691a661dfb3cd5",
     "RTK_APP_ID": "b581b1d2-aaf3-48e1-a872-c8c4274bb2f9",
-    "RTK_MEETING_ID": "bbba79a1-1144-4056-bd74-6c1ad89e6fd0",
+    // One meeting per neighborhood room (PRD01 D90): "room key:meeting id", from scripts/realtime-setup.mjs.
+    "RTK_ROOM_MEETINGS": "downtown:bbba79a1-1144-4056-bd74-6c1ad89e6fd0,north:bbb60a2a-f8fe-4c60-bbdd-5051a3b59a6f,west:bbbdbada-dcd0-4ed7-8425-9fe03b9aea21,east:bbb77252-80e7-4cb5-b257-0afca67b7d8f",
     "RTK_PRESET": "vm_voice_chat"
   }
 }
