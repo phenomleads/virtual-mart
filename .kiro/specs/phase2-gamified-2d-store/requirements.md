@@ -219,4 +219,14 @@ Decided by the user:
 9. A shopper may deliver alone instead ($10.00).
 10. One store tab per username.
 
-Open questions (asked 2026-11-08): see the chat; answers will be written here.
+Answers (user, 2026-11-08):
+11. Every room delivery starts only when the room's hour ends, also for a shopper who is alone in the room (they pay $10.00 unless someone joins in time). Reason: a late neighbor can still join and lower everyone's fee.
+12. A place stays held until the hour ends, also after checkout.
+13. A shopper may leave a room before checking out; the place frees up for someone else.
+14. Outside a room, J and the blue microphone say "Choose a room first to talk with your neighbors."
+15. The room's order list shows items (demo for judges; real customers would see names only).
+16. One store tab per username, in any browser: opening a second tab closes the first one with a message.
+17. When a room reopens, the page tells waiting shoppers (on screen and spoken). The browser does this from the known reopen time; no server timer.
+18. The room picker is on the dashboard (D92, built in the same round). Later: also in the Block party tab.
+19. Limits are tested against one room; all rooms full is not tested.
+20. Voice limit in a room (proposed, waiting for the user): the 20-minute Block party limit becomes "until the room's hour ends"; the 10-minute "no J" leave stays.
