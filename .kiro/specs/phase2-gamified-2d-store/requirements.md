@@ -229,4 +229,5 @@ Answers (user, 2026-11-08):
 17. When a room reopens, the page tells waiting shoppers (on screen and spoken). The browser does this from the known reopen time; no server timer.
 18. The room picker is on the dashboard (D92, built in the same round). Later: also in the Block party tab.
 19. Limits are tested against one room; all rooms full is not tested.
-20. Voice limit in a room (proposed, waiting for the user): the 20-minute Block party limit becomes "until the room's hour ends"; the 10-minute "no J" leave stays.
+20. Voice limit in a room (user, 2026-11-08): until the room's hour ends instead of 20 minutes; the 10-minute "no J" leave stays (they stay in the room; J brings them back).
+21. Live transcription cost (measured 2026-11-08): billed for every connected minute even with the microphone muted, $0.0184 per participant-minute; decision OPEN (see PRD01 D93).
