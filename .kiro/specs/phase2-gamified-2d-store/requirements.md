@@ -202,3 +202,21 @@ Motivation for the Block party (user, 2026-11-07): it is for friends and neighbo
 | P2-Q4 | Catalog size (about 40-60 products?) and how many Product_Cards show at once (6?) | Picture count, layout |
 | P2-Q5 | Group_Delivery rules: fee amount, how long a group stays open, maximum members, what happens when someone leaves; does it have to be people in the block party? | Requirement 9 cannot be designed without it |
 | P2-Q6 | Does the order need to exist after checkout (an order history), or only the confirmation? | Storage design |
+
+## Addendum A (DRAFT, 2026-11-08): neighborhood rooms replace open group deliveries (PRD01 D90)
+
+Not approved for building yet. Replaces Requirement 9 when approved.
+
+Decided by the user:
+1. Four fixed rooms, each with its own Block party voice chat: Toronto Downtown, Toronto North, Toronto West, Toronto East. Reason: a store sets its own delivery areas so one bulk delivery per area is cost-efficient for owner and customers.
+2. A room's 1-hour clock starts when the first person enters; everyone in and outside the room sees the time left.
+3. At most 10 people per room. Entering holds a place for that room's hour.
+4. A room takes no new people when less than 10 minutes are left; the shopper is told when it reopens.
+5. At the end of the hour, the orders placed in the room in that hour go to the store together; the $10.00 delivery fee is split equally among them. Until then each checked-out shopper sees "your share now" and the time it becomes final.
+6. A shopper who has not checked out when the hour ends is removed from the room; their cart is kept; they must enter a room again (a new hour) to share a delivery.
+7. Orders are final once placed (no changes, no cancel).
+8. Everyone in the room sees a list of the room's members and, for those who checked out, their order.
+9. A shopper may deliver alone instead ($10.00).
+10. One store tab per username.
+
+Open questions (asked 2026-11-08): see the chat; answers will be written here.
