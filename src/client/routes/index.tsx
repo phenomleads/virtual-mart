@@ -1,6 +1,9 @@
 // Store_Page. Gate (Requirement 4): signed in, setup passed in this tab, microphone still allowed.
+// The top bar has the way back to the dashboard (sign-out and credits are on the dashboard, user 2026-11-09).
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { torontoTime } from "../../shared/orders";
+import { minutesLeftText } from "../../shared/rooms";
 import { api } from "../api";
 import { micPermission } from "../setup/mic-check";
 import { setupPass } from "../setup/setup-pass";
@@ -39,20 +42,14 @@ function StorePage() {
     return () => session.dispose();
   }, [session]);
 
-  return <StoreView session={session} username={username} />;
+  return <StoreView session={session} />;
 }
 
-function StoreView({ session, username }: { session: StoreSession; username: string }) {
+function StoreView({ session }: { session: StoreSession }) {
   const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const room = useSyncExternalStore(session.room.subscribe, session.room.getSnapshot);
-  const navigate = useNavigate();
-  const heading = usePageHeading();
-
-  const signOut = async () => {
-    session.dispose();
-    await api.logout();
-    await navigate({ to: "/login" });
-  };
+  const heading = usePageHeading("Store - Virtual Mart");
+  const myRoom = snap.myRoom?.room;
 
   return (
     <>
@@ -62,6 +59,22 @@ function StoreView({ session, username }: { session: StoreSession; username: str
       <h1 ref={heading} tabIndex={-1} className="visually-hidden">
         Virtual Mart
       </h1>
+      {/* Top bar above everything (user, 2026-11-09): back to the dashboard, the shopper's room and its clock. */}
+      <header className="store-top">
+        <Link to="/dashboard" className="back-btn">
+          <span aria-hidden="true">← </span>Dashboard
+        </Link>
+        <p className="store-top-room">
+          {myRoom ? (
+            <>
+              <span aria-hidden="true">🏡 </span>
+              <strong>{myRoom.name}</strong>: {minutesLeftText(myRoom.endsAt, snap.clock)}, ends at {torontoTime(myRoom.endsAt)}
+            </>
+          ) : (
+            "Not in a neighborhood room. Choose one on your dashboard to share a delivery and talk with neighbors."
+          )}
+        </p>
+      </header>
       <TalkPanel snap={snap} room={room} session={session} />
       {snap.screen === "store" && (
         <>
@@ -70,18 +83,6 @@ function StoreView({ session, username }: { session: StoreSession; username: str
         </>
       )}
       {snap.screen === "checkout" && <CheckoutScreen snap={snap} session={session} />}
-      <footer className="stage-footer">
-        <span>
-          Signed in as {username}. <Link to="/dashboard">Dashboard</Link>{" "}
-          <button type="button" onClick={() => void signOut()}>
-            Sign out
-          </button>
-        </span>
-        <span>
-          Pictures: FLUX.1 schnell. Nutrition: Canadian Nutrient File 2015, Health Canada, under the{" "}
-          <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>. Brands and prices are fictional to prevent trademark and copyright infringement, per the rules of the competition.
-        </span>
-      </footer>
       </Stage>
     </>
   );

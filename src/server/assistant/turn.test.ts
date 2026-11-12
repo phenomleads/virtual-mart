@@ -38,3 +38,11 @@ describe("claim guard (ADR002)", () => {
     expect(claimsCartChange(text)).toBe(false);
   });
 });
+
+describe("allergy claim guard (user, 2026-11-09: only code saves allergies)", () => {
+  it("catches the model saying it saved or updated allergies, not ordinary warnings", async () => {
+    const { claimsAllergyChange } = await import("./turn");
+    for (const s of ["I've updated your allergies to include milk.", "I have noted your peanut allergy.", "Your allergies have been updated.", "I'll add milk to your allergies.", "We have saved your allergy list."]) expect(claimsAllergyChange(s)).toBe(true);
+    for (const s of ["Warning: contains peanuts, which you said you are allergic to.", "The granola has no priority allergens.", "Since you are allergic to milk, this cheese is not for you.", "I added nothing."]) expect(claimsAllergyChange(s)).toBe(false);
+  });
+});

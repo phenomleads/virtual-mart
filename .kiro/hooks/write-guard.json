@@ -4,7 +4,7 @@
     {
       "name": "Write guard",
       "trigger": "PreToolUse",
-      "description": "Before any file write or delete: blocks deletes (move to .trash/ instead), writes outside the project, inside .git/, or to .dev.vars; asks before writing .env files. Reads only the target path, never contents. Shell only, no credits.",
+      "description": "Before every file write or delete: hard-blocks deletes, writes outside the project, inside .git/, to .dev.vars or .env files, and hand edits to generated files (worker-configuration.d.ts, routeTree.gen.ts). Reads only the target path. Shell only, no credits.",
       "matcher": "^(fs_write|fs_append|str_replace|delete_file|smart_relocate)$",
       "action": {
         "type": "command",

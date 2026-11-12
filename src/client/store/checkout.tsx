@@ -44,7 +44,7 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
           Checkout
         </h2>
         <button type="button" onClick={() => session.backToStore()}>
-          ← Back to the store
+          <span aria-hidden="true">← </span>Back to the store
         </button>
       </div>
       {snap.error && (
@@ -71,8 +71,20 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
                       <p className="sub">
                         {l.brand} · {l.sizeText} · {formatDollars(l.unitPriceCents)} each
                       </p>
-                      {l.savedCents > 0 && <p className="save">🏷 Coupon saved {formatDollars(l.savedCents)}</p>}
-                      <p className="sub">{allergens.length ? `⚠ Contains: ${allergens.join(", ")}` : "No priority allergens"}</p>
+                      {l.savedCents > 0 && (
+                        <p className="save">
+                          <span aria-hidden="true">🏷 </span>Coupon saved {formatDollars(l.savedCents)}
+                        </p>
+                      )}
+                      <p className="sub">
+                        {allergens.length ? (
+                          <>
+                            <span aria-hidden="true">⚠ </span>Contains: {allergens.join(", ")}
+                          </>
+                        ) : (
+                          "No priority allergens"
+                        )}
+                      </p>
                     </div>
                     <div className="qty">
                       <button type="button" aria-label={`Remove one ${l.shortName}`} onClick={() => session.setQuantity(l.productId, l.quantity - 1)}>
@@ -130,7 +142,9 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
               <span>{formatDollars(cart?.subtotalCents ?? 0)}</span>
               {(cart?.savingsCents ?? 0) > 0 && (
                 <>
-                  <span className="saved">🏷 Coupons saved</span>
+                  <span className="saved">
+                    <span aria-hidden="true">🏷 </span>Coupons saved
+                  </span>
                   <span className="saved">−{formatDollars(cart?.savingsCents ?? 0)}</span>
                 </>
               )}
@@ -159,7 +173,7 @@ function Placed({ order, session }: { order: OrderView; session: StoreSession })
   return (
     <section className="col wide" aria-labelledby="placed-title">
       <h2 id="placed-title" ref={heading} tabIndex={-1}>
-        ✓ Order {order.id} is placed
+        <span aria-hidden="true">✓ </span>Order {order.id} is placed
       </h2>
       <OrderSummary order={order} />
       <div className="cart-actions">

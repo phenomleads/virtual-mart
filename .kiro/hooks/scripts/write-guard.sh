@@ -8,8 +8,8 @@ event=$(cat)
 tool=$(printf '%s' "$event" | jq -r '.tool_name // empty' 2>/dev/null)
 path=$(printf '%s' "$event" | jq -r '.tool_input.path // .tool_input.targetFile // .tool_input.destinationPath // empty' 2>/dev/null)
 
+# Hard blocks only, never "ask" (2026-11-09).
 block() { echo "Blocked by write-guard: $1" >&2; exit 2; }
-ask() { jq -n --arg r "$1" '{hookSpecificOutput: {permissionDecision: "ask", permissionDecisionReason: $r}}'; exit 0; }
 
 if [ "$tool" = "delete_file" ]; then
   block "never delete files. Move them to .trash/<date>-<name> after the user approves the exact list."
@@ -29,8 +29,12 @@ case "/$rel" in
   */.dev.vars|*/.dev.vars.*) block ".dev.vars makes the platform ignore every .env file. Use .env.local." ;;
   /.git/*) block "never write inside .git/." ;;
 esac
+case "/$rel" in
+  /worker-configuration.d.ts) block "generated file: change wrangler.jsonc, then run pnpm run types." ;;
+  */routeTree.gen.ts) block "generated file: the router plugin rewrites it on the next vite build." ;;
+esac
 case "$(basename "$rel")" in
   .env.example) ;;
-  .env|.env.*) ask "This file holds secrets. Never write secret values from chat; the user fills them in." ;;
+  .env|.env.*) block "this file holds secrets; the user edits it. Never write secret values from chat." ;;
 esac
 exit 0

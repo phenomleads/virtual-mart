@@ -2,7 +2,7 @@
 // StatusAnnouncer speaks); every state is shown in text and shape as well as color. Pictures are decoration
 // (alt=""): the text on each card already says everything (Requirement 4.3).
 import { Link } from "@tanstack/react-router";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { longDate, type Product } from "../../shared/catalog";
 import { formatDollars } from "../../shared/money";
 import { torontoTime } from "../../shared/orders";
@@ -57,7 +57,8 @@ export function TalkPanel({ snap, room, session }: { snap: StoreSnapshot; room: 
           <strong>Problem:</strong> {snap.error}
         </p>
       )}
-      <div id="talk-panel" role="tabpanel" aria-labelledby={`tab-${snap.tab}`} className="talk-scroll">
+      {/* tabIndex 0 (ARIA tabs pattern): the panel scrolls, so keyboard users must be able to reach it. */}
+      <div id="talk-panel" role="tabpanel" aria-labelledby={`tab-${snap.tab}`} className="talk-scroll" tabIndex={0}>
         {snap.tab === "assistant" ? <AssistantTalk snap={snap} /> : <RoomTalk room={room} detail={snap.myRoom} clock={snap.clock} />}
       </div>
       <ol className="steps-row" aria-label="Steps of one request">
@@ -212,16 +213,27 @@ export function ProductPanel({ snap, session }: { snap: StoreSnapshot; session: 
           </button>
         </div>
       </form>
-      <ProductGrid key={`${r.kind}:${r.title}:${r.products.map((p) => p.id).join(",")}`} snap={snap} session={session} />
-      <p className="hearing">Brands, prices and recipes are fictional. Allergens use Health Canada names.</p>
+      {/* No React key here: remounting on a new product list took focus off the Coupons button (a11y-reviewer, 2026-11-09). */}
+      <ProductGrid resultsKey={`${r.kind}:${r.title}:${r.products.map((p) => p.id).join(",")}`} snap={snap} session={session} />
     </section>
   );
 }
 
-function ProductGrid({ snap, session }: { snap: StoreSnapshot; session: StoreSession }) {
-  const [page, setPage] = useState(0);
+function ProductGrid({ resultsKey, snap, session }: { resultsKey: string; snap: StoreSnapshot; session: StoreSession }) {
+  // The page belongs to one product list; a new list starts on page 1.
+  const [paged, setPaged] = useState({ key: resultsKey, page: 0 });
+  const page = paged.key === resultsKey ? paged.page : 0;
+  const list = useRef<HTMLUListElement>(null);
   const r = snap.results;
   const pages = Math.max(1, Math.ceil(r.products.length / PAGE_SIZE));
+  // A new page starts at the top of the scrolling card list and is announced once.
+  const go = (next: number) => {
+    if (next < 0 || next >= pages || next === page) return;
+    setPaged({ key: resultsKey, page: next });
+    if (list.current) list.current.scrollTop = 0;
+    const last = Math.min(r.products.length, (next + 1) * PAGE_SIZE);
+    session.announcer.say(`Page ${next + 1} of ${pages}: products ${next * PAGE_SIZE + 1} to ${last} of ${r.products.length}.`);
+  };
   const shown = r.products.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
   const from = r.products.length ? page * PAGE_SIZE + 1 : 0;
   const to = page * PAGE_SIZE + shown.length;
@@ -239,21 +251,32 @@ function ProductGrid({ snap, session }: { snap: StoreSnapshot; session: StoreSes
       {r.products.length === 0 ? (
         <p className="empty-note">{r.kind === "search" ? "No products match. Try another word, or ask the store assistant." : "Nothing to show yet."}</p>
       ) : (
-        <ul className="cards">
+        // Cards grow to fit long text (allergens, coupons, labels); the list scrolls instead of cutting
+        // text off (user, 2026-11-09).
+        <ul className="cards" ref={list}>
           {shown.map((p) => (
             <ProductCard key={p.id} p={p} allergies={snap.allergies} inCart={inCart(p.id)} onAdd={() => session.addOne(p.id)} />
           ))}
         </ul>
       )}
       {pages > 1 && (
-        <div className="pager">
-          <span>
-            Page {page + 1} of {pages}
-          </span>
-          <button type="button" onClick={() => setPage((page + 1) % pages)}>
-            {page + 1 < pages ? `Show the next ${Math.min(PAGE_SIZE, r.products.length - to)}` : `Back to the first ${PAGE_SIZE}`}
+        <nav className="pager" aria-label="Product pages">
+          {/* aria-disabled, not disabled: a disabled button drops keyboard focus to the page body. */}
+          <button type="button" onClick={() => go(page - 1)} aria-disabled={page === 0}>
+            <span aria-hidden="true">‹ </span>Previous
           </button>
-        </div>
+          {Array.from({ length: pages }, (_, i) => (
+            // The page number is the item's identity here.
+            // oxlint-disable-next-line react/no-array-index-key
+            <button key={i} type="button" className="page-num" aria-current={i === page ? "page" : undefined} onClick={() => go(i)}>
+              <span className="visually-hidden">Page </span>
+              {i + 1}
+            </button>
+          ))}
+          <button type="button" onClick={() => go(page + 1)} aria-disabled={page === pages - 1}>
+            Next<span aria-hidden="true"> ›</span>
+          </button>
+        </nav>
       )}
     </>
   );
@@ -311,9 +334,8 @@ function ProductCard({ p, allergies, inCart, onAdd }: { p: Product; allergies: r
         ))}
       </p>
       {/* The visible words come first in the name (WCAG 2.5.3), so "click Add to cart" works in voice control. */}
-      <button type="button" className="add-btn" onClick={onAdd}>
+      <button type="button" className="add-btn" onClick={onAdd} aria-label={`${inCart ? `Add 1 more (${inCart} in cart)` : "Add to cart"}: ${p.shortName}`}>
         {inCart ? `Add 1 more (${inCart} in cart)` : "Add to cart"}
-        <span className="visually-hidden">: {p.shortName}</span>
       </button>
     </li>
   );
@@ -323,13 +345,61 @@ function ProductCard({ p, allergies, inCart, onAdd }: { p: Product; allergies: r
 export function CartPanel({ snap, session }: { snap: StoreSnapshot; session: StoreSession }) {
   const cart = snap.cart;
   const lines = cart?.lines ?? [];
+  const heading = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  /** The cart line and button that last had focus, to put focus back after that line disappears. */
+  const lastFocus = useRef<{ line: number; button: number } | null>(null);
+  const position = (el: EventTarget | null) => {
+    const li = el instanceof HTMLElement ? el.closest("li") : null;
+    if (!li || !list.current) return null;
+    const line = [...list.current.children].indexOf(li);
+    const button = [...li.querySelectorAll("button")].indexOf(el as HTMLButtonElement);
+    return line < 0 || button < 0 ? null : { line, button };
+  };
+  const focusAt = (line: number, button: number) => {
+    const li = list.current?.children[line];
+    const buttons = li ? [...li.querySelectorAll("button")] : [];
+    (buttons[button] ?? buttons[0])?.focus();
+  };
+  // Removing a line removes the button that had focus, which drops focus to the page body: move it to the
+  // same button on the next line, or to the heading when the cart is empty (a11y-reviewer, 2026-11-09).
+  useEffect(() => {
+    const last = lastFocus.current;
+    if (!last || (document.activeElement && document.activeElement !== document.body)) return;
+    lastFocus.current = null;
+    if (lines.length === 0) heading.current?.focus();
+    else focusAt(Math.min(last.line, lines.length - 1), last.button);
+    // Runs only when the number of lines changes; focusAt reads the list through a ref.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [lines.length]);
+  const checkout = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!snap.focusCart) return;
+    if (checkout.current && !checkout.current.disabled) checkout.current.focus();
+    else heading.current?.focus();
+    session.cartFocused();
+  }, [snap.focusCart, session]);
+  // Arrow keys move between cart lines, keeping the same button (phase 1 Requirement 12.7).
+  const onKey = (e: KeyboardEvent<HTMLUListElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const at = position(e.target);
+    if (!at) return;
+    const next = at.line + (e.key === "ArrowDown" ? 1 : -1);
+    if (next < 0 || next >= lines.length) return;
+    e.preventDefault();
+    focusAt(next, at.button);
+  };
   return (
     <section className="col" aria-labelledby="cart-title">
-      <h2 id="cart-title">Your cart</h2>
+      <h2 id="cart-title" ref={heading} tabIndex={-1}>
+        Your cart
+      </h2>
       {lines.length === 0 ? (
         <p className="empty-note">Your cart is empty. Add products with the green buttons, or ask the store assistant.</p>
       ) : (
-        <ul className="cart-lines">
+        // Arrow keys on the focused buttons inside; the list itself is not a control.
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+        <ul className="cart-lines" ref={list} aria-label="Cart lines. Up and down arrows move between lines." onKeyDown={onKey} onFocus={(e) => (lastFocus.current = position(e.target))}>
           {lines.map((l) => (
             <li key={l.productId} className="cart-line">
               <img src={picture(l.image)} alt="" width={76} height={76} loading="lazy" />
@@ -386,12 +456,9 @@ export function CartPanel({ snap, session }: { snap: StoreSnapshot; session: Sto
         <button type="button" onClick={() => session.readCartAloud()}>
           <span aria-hidden="true">🔊 </span>Read my cart aloud
         </button>
-        <Link to="/dashboard" className="button-link">
-          <span aria-hidden="true">📦 </span>Orders and rooms
-        </Link>
       </div>
-      <button type="button" className="checkout-btn" onClick={() => session.openCheckout()} disabled={lines.length === 0}>
-        Go to checkout →
+      <button ref={checkout} type="button" className="checkout-btn" onClick={() => session.openCheckout()} disabled={lines.length === 0}>
+        Go to checkout<span aria-hidden="true"> →</span>
       </button>
     </section>
   );

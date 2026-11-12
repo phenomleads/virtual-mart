@@ -43,10 +43,10 @@ try {
   await page.getByRole("tab", { name: /Block party/ }).click();
   await scan("store: Block party tab");
   await page.getByRole("tab", { name: /Store assistant/ }).click();
-  await page.getByRole("button", { name: "Go to checkout →" }).click();
+  await page.getByRole("button", { name: "Go to checkout" }).click();
   await page.getByRole("heading", { name: "Checkout" }).waitFor();
   await scan("checkout");
-  await page.getByRole("button", { name: "← Back to the store" }).click();
+  await page.getByRole("button", { name: "Back to the store" }).click();
   await page.locator(".cart-line").first().locator(".remove-btn").click();
   await page.waitForTimeout(800);
 } finally {

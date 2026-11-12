@@ -91,9 +91,11 @@ export type StoreSnapshot = {
   /** The order placed on the Checkout screen, shown as its confirmation. */
   placed: OrderView | null;
   placing: boolean;
+  /** Back from Checkout: the cart panel moves focus to its Go to checkout button (or heading) once. */
+  focusCart: boolean;
 };
 
-const INITIAL: StoreSnapshot = { stage: "connecting", connected: false, started: false, cart: null, question: null, products: [], conversation: [], interim: "", level: 0, error: null, lastModel: null, tab: "assistant", buttonTalk: null, results: { kind: "all", title: "All products", products: [] }, allergies: [], couponCount: 0, screen: "store", myRoom: null, clock: 0, placed: null, placing: false };
+const INITIAL: StoreSnapshot = { stage: "connecting", connected: false, started: false, cart: null, question: null, products: [], conversation: [], interim: "", level: 0, error: null, lastModel: null, tab: "assistant", buttonTalk: null, results: { kind: "all", title: "All products", products: [] }, allergies: [], couponCount: 0, screen: "store", myRoom: null, clock: 0, placed: null, placing: false, focusCart: false };
 const MAX_CONVERSATION_LINES = 40;
 
 export class StoreSession {
@@ -103,6 +105,8 @@ export class StoreSession {
   /** The latest load of the shopper's room (refreshRoom), so J can wait for it right after the page opens. */
   #roomLoading: Promise<void> = Promise.resolve();
   #roomSeq = 0;
+  /** The first vm_state has arrived, so a later change of the allergy list can be announced. */
+  #allergiesKnown = false;
   /** Connection attempts that closed before opening; the SDK retries by itself, we stop it at the cap. */
   #failedConnects = 0;
   #snap: StoreSnapshot = INITIAL;
@@ -293,7 +297,13 @@ export class StoreSession {
   }
 
   backToStore(): void {
-    this.#update({ screen: "store", placed: null });
+    // The Checkout screen and its button are gone, so focus goes to the cart (a11y-reviewer, 2026-11-09).
+    this.#update({ screen: "store", placed: null, focusCart: true });
+  }
+
+  /** The cart panel has taken focus after Back to the store. */
+  cartFocused(): void {
+    if (this.#snap.focusCart) this.#update({ focusCart: false });
   }
 
   placeOrder(delivery: DeliveryRequest, payment: Payment): void {
@@ -478,8 +488,9 @@ export class StoreSession {
     if (this.#snap.buttonTalk === "J") this.#clearButton();
     if (!this.#roomHolding) return;
     this.#roomHolding = false;
-    this.room.release();
-    if (reason === "cap") void say("That's 10 minutes of talking. Hold J again to keep talking.");
+    this.room.release(); // microphone off first, so the cue below is not sent to the room
+    // Spoken like "block party enabled" at the press (user, 2026-11-09).
+    void say(reason === "cap" ? "block party disabled. That's 10 minutes of talking. Hold J again to keep talking." : "block party disabled");
     this.#afterRoomHold();
   }
 
@@ -494,7 +505,8 @@ export class StoreSession {
     if (key !== "F" || !this.#holding) return;
     this.#holding = false;
     this.#input.talking = false; // silence keeps flowing, so speech-to-text stays connected
-    if (reason === "cap") void say("That's the limit for one request.");
+    // Spoken like "store assistant enabled" at the press; the microphone is already off (user, 2026-11-09).
+    void say(reason === "cap" ? "store assistant disabled. That's the limit for one request." : "store assistant disabled");
     if (!this.#inCall || this.#snap.stage === "opening") {
       this.#afterHoldEnded();
       return;
@@ -576,6 +588,7 @@ export class StoreSession {
     if (!this.#open || this.#paused) return;
     this.#paused = true;
     this.#timers.clear("idle");
+    this.#roomSeq += 1; // a room load still in flight must not start the room timers again
     this.#timers.clear("room-clock"); // set again by refreshRoom() when the page reconnects
     this.#timers.clear("room-end");
     this.#endCall();
@@ -602,6 +615,7 @@ export class StoreSession {
       this.#clearButton();
       this.#roomHolding = false;
       void this.room.leave(); // no one listens in a hidden tab; rejoin with J (cost, D37)
+      this.#roomSeq += 1; // a room load still in flight must not start the room timers again
       this.#timers.clear("room-clock"); // set again by refreshRoom() on reconnect
       this.#timers.clear("room-end");
       this.#client.disconnect();
@@ -687,9 +701,17 @@ export class StoreSession {
           this.#problem("I didn't catch that. Hold F and try again.");
         }
         return;
-      case "vm_state":
-        this.#update({ cart: msg.cart, question: msg.question, allergies: msg.allergies ?? [] });
+      case "vm_state": {
+        const next = msg.allergies ?? [];
+        const before = this.#snap.allergies;
+        // Changed after the first state (on the dashboard in another tab, or by voice): the product warnings
+        // on screen use the new list at once; the screen reader hears it once.
+        const changed = this.#allergiesKnown && (next.length !== before.length || next.some((a) => !before.includes(a)));
+        this.#allergiesKnown = true;
+        this.#update({ cart: msg.cart, question: msg.question, allergies: next });
+        if (changed) this.announcer.say(next.length ? `Allergies updated: ${next.join(", ")}. Product warnings now use this list.` : "Allergies updated: none. Product warnings now use this list.");
         return;
+      }
       case "vm_status":
         this.announcer.say(msg.text);
         return;

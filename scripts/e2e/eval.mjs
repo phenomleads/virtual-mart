@@ -52,6 +52,12 @@ async function say(text) {
   return { turn, state, ms: Date.now() - t0 };
 }
 const qty = (s, id) => s.cart.lines.find((l) => l.productId === id)?.quantity ?? 0;
+/** Saves allergies the way the dashboard does, then waits for the store's state message. */
+async function saveAllergies(allergies) {
+  const res = await fetch(`${BASE}/api/profile`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ allergies }) });
+  if (!res.ok) throw new Error(`profile save failed: ${res.status}`);
+  await new Promise((r) => setTimeout(r, 400));
+}
 const pendingAnswer = async () => {
   if (state?.question) await say("no");
 };
@@ -129,6 +135,30 @@ const CASES = [
     if (!ask.state.question) return false;
     const r = await say("yes please");
     return r.state.cart.lines.length === 0 && /Order V M - /.test(r.turn.reply);
+  }],
+  // Allergies always from the saved list (user, 2026-11-09): read back in code, changed on the dashboard
+  // and used at once, changed by voice only after a yes.
+  ["saved allergies are read back in code", async () => {
+    const r = await say("what are my allergies");
+    return r.turn.model.startsWith("none") && /peanuts/.test(r.turn.reply) && !r.state.question;
+  }],
+  ["dashboard allergy change is used on the very next turn", async () => {
+    await saveAllergies(["peanuts", "milk"]);
+    const r = await say("add one carton of milk");
+    const w = r.turn.reply.search(/warning[^.]*milk/i);
+    const q = r.turn.reply.search(/say yes or no/i);
+    await pendingAnswer();
+    await saveAllergies(["peanuts"]);
+    return w >= 0 && (q === -1 || w < q);
+  }],
+  ["voice allergy change: added after yes, removed after yes", async () => {
+    const a = await say("I'm also allergic to sesame");
+    const asked = /will be: peanuts and sesame|will be: sesame and peanuts/.test(a.turn.reply);
+    const b = await say("yes");
+    const added = b.state.allergies.includes("sesame") && b.state.allergies.includes("peanuts");
+    await say("I'm not allergic to sesame anymore");
+    const c = await say("yes");
+    return asked && added && c.state.allergies.length === 1 && c.state.allergies[0] === "peanuts";
   }],
   ["nutrition answer uses CNF data", async () => {
     const r = await say("how much sugar is in the granola");

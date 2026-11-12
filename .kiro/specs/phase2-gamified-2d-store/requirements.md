@@ -239,3 +239,5 @@ Added while building (2026-11-08 and 11-09):
 25. Voice checkout: in a room and not checked out yet, "check out" asks to place the order shared with that room's neighbors; otherwise delivered alone. Deliver alone is also on the Checkout screen.
 26. A shopper who checked out in a room cannot enter another room until that hour ends (the place is held).
 27. The browser leaves the voice chat when the room's hour ends and after 10 minutes without J; the server removes the shopper from the voice chat at the room's end, and at once when the shopper leaves or changes rooms.
+28. Allergies are always current (user, 2026-11-09, PRD01 D94): every answer is checked against the saved list as it is at that moment, whether it was changed on the dashboard or by voice. By voice the shopper can ask for the list and change it; code works out the new list and saves it only after a yes.
+29. The store's Dashboard button is a large back button at the top left; the dashboard uses the store's look (same Stage and dark theme).

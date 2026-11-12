@@ -1,0 +1,195 @@
+/* Dashboard (D92) on the same 1920x1080 Stage and dark theme as the store (user, 2026-11-09). Colors only
+   from tokens.css. States are told by words and shapes too: chip borders (solid open, dashed closed,
+   double for your room), seat dots next to "3 of 5 people". */
+.stage.dash {
+  grid-template-columns: 5fr 4fr 3fr;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.dash-top {
+  grid-column: 1 / 4;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 20px;
+  background: var(--d-panel);
+  border: 2px solid var(--d-edge);
+  border-radius: 20px;
+  padding: 14px 22px;
+}
+.dash-brand h1 {
+  font-size: 40px;
+  color: var(--d-gold);
+  margin-bottom: 10px; /* room for the focus ring, so it does not cover the line below */
+}
+.dash-brand p {
+  font-size: 20px;
+  color: var(--d-muted);
+}
+.dash-msg {
+  min-width: 0;
+}
+.stage .new-order-btn {
+  font-size: 30px;
+  font-weight: 800;
+  padding: 18px 32px;
+  border-radius: 18px;
+  border: 3px solid var(--d-gold-edge);
+  background: var(--d-gold);
+  color: var(--d-on-gold);
+}
+
+/* Rooms: a 2 x 2 grid of cards */
+.room-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 12px;
+}
+.room-card {
+  background: var(--d-card);
+  border: 2px solid var(--d-edge);
+  border-radius: 18px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.room-card.mine {
+  border: 5px double var(--d-gold-edge);
+}
+.room-card h3 {
+  font-size: 30px;
+}
+.chip {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 16px;
+  font-size: 19px;
+  font-weight: 800;
+  border: 2px solid currentcolor;
+}
+.chip.open {
+  color: var(--d-coupon);
+  background: var(--d-coupon-bg);
+}
+.chip.closed {
+  color: var(--d-warn-text);
+  background: var(--d-warn-bg);
+  border-style: dashed;
+}
+.chip.mine {
+  color: var(--d-on-gold);
+  background: var(--d-gold);
+  border-style: double;
+  border-width: 4px;
+}
+.room-clock {
+  font-size: 36px;
+  font-weight: 800;
+}
+.room-clock.small {
+  font-size: 21px;
+  font-weight: 600;
+  color: var(--d-muted);
+}
+.room-clock .sub {
+  display: block;
+  font-size: 21px;
+  font-weight: 600;
+  color: var(--d-muted);
+}
+.seats-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 21px;
+}
+.seats {
+  display: flex;
+  gap: 6px;
+}
+.seat {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--d-input-edge);
+}
+.seat.taken {
+  background: var(--d-mic-blue-edge);
+  border-color: var(--d-mic-blue-edge);
+}
+.stage .room-btn {
+  margin-top: auto;
+  font-size: 24px;
+  font-weight: 800;
+  padding: 10px 14px;
+}
+
+/* Orders */
+.order-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.order-list h3 {
+  font-size: 24px;
+  color: var(--d-gold);
+  margin-bottom: 4px;
+}
+
+/* Allergies: one large checkbox chip each */
+.allergy-form {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.allergy-form legend {
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--d-muted);
+}
+.allergy-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.allergy-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 2px solid var(--d-edge);
+  border-radius: 14px;
+  background: var(--d-panel-2);
+  font-size: 20px;
+  cursor: pointer;
+}
+.allergy-chip:has(input:checked) {
+  border: 3px solid var(--d-warn);
+  background: var(--d-warn-bg);
+  color: var(--d-warn-text);
+  font-weight: 700;
+}
+.stage .allergy-chip input {
+  display: inline-block;
+  min-width: 0;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--d-gold);
+}

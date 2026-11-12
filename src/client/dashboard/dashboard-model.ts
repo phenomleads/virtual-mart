@@ -11,6 +11,8 @@ import { say } from "../speech";
 import { Announcer } from "../status/announcer";
 
 const MINUTE_MS = 60_000;
+/** Timer-started reloads of the rooms since the last visit or click (each reload may start one more hour of timers). */
+const MAX_AUTO_RELOADS = 4;
 
 export type DashboardSnapshot = {
   loaded: boolean;
@@ -43,15 +45,40 @@ export class DashboardModel {
   open(): void {
     if (this.#open) return;
     this.#open = true;
+    document.addEventListener("visibilitychange", this.#onVisibility);
+    window.addEventListener("pagehide", this.#onPageHide);
     void this.#loadAll();
   }
 
   dispose(): void {
     this.#open = false;
     this.#timers.clearAll();
+    document.removeEventListener("visibilitychange", this.#onVisibility);
+    window.removeEventListener("pagehide", this.#onPageHide);
+  }
+
+  // Timers run only while the dashboard is visible (cost-auditor, 2026-11-09): hidden, they stop; visible
+  // again, the rooms are read once and the timers start again.
+  #onVisibility = (): void => {
+    if (!this.#open) return;
+    if (document.hidden) this.#timers.clearAll();
+    else {
+      this.#autoReloads = 0;
+      void this.loadRooms();
+    }
+  };
+  #onPageHide = (): void => this.dispose();
+
+  /** Reloads started by a timer (room ended, room reopened) since the last visit or click; capped. */
+  #autoReloads = 0;
+  #autoReload(): void {
+    if (this.#autoReloads >= MAX_AUTO_RELOADS || document.hidden) return;
+    this.#autoReloads += 1;
+    void this.loadRooms();
   }
 
   async enter(key: RoomKey): Promise<void> {
+    this.#autoReloads = 0;
     this.#update({ busy: true, problem: null, note: null });
     const res = await api.enterRoom(key);
     if (!res.ok) {
@@ -65,6 +92,7 @@ export class DashboardModel {
   }
 
   async leave(): Promise<void> {
+    this.#autoReloads = 0;
     const name = this.#snap.mine?.name ?? "the room";
     this.#update({ busy: true, problem: null, note: null });
     const res = await api.leaveRoom();
@@ -94,7 +122,7 @@ export class DashboardModel {
     if (!this.#open) return;
     if (!res.ok) return this.#problem(res.message);
     this.#update({ rooms: res.rooms, mine: res.mine, clock: Date.now() });
-    this.#scheduleTimers(res.rooms);
+    if (!document.hidden) this.#scheduleTimers(res.rooms);
   }
 
   async #loadAll(): Promise<void> {
@@ -119,7 +147,7 @@ export class DashboardModel {
     // cost-cap: one-shot at a room's reopen time, at most ROOM_HOUR_MS away; cleared in dispose()
     this.#timers.once("reopen", Math.min(at - now, ROOM_HOUR_MS), () => {
       const text = `${names.join(" and ")} ${names.length === 1 ? "is" : "are"} open again. You can enter now.`;
-      void this.loadRooms();
+      this.#autoReload();
       this.#done(text, true);
     });
   }
@@ -133,7 +161,7 @@ export class DashboardModel {
       const at = Date.now();
       this.#update({ clock: at });
       // A room's hour just ended: read the rooms again (that also schedules the next clock).
-      if (this.#snap.rooms.some((r) => r.endsAt !== null && r.endsAt <= at)) void this.loadRooms();
+      if (this.#snap.rooms.some((r) => r.endsAt !== null && r.endsAt <= at)) this.#autoReload();
       else this.#tick(until);
     });
   }

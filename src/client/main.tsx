@@ -5,6 +5,7 @@ import { routeTree } from "./routeTree.gen";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/store.css";
+import "./styles/dashboard.css";
 
 const router = createRouter({ routeTree });
 

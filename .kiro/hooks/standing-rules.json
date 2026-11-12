@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Standing rules after compaction",
+      "trigger": "PostCompact",
+      "description": "After a long chat is summarized, puts the user's standing rules back into the agent's context (never delete, user commits, live testing, Toronto time, DevTools MCP off before VoiceOver tests). Shell only, no credits.",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/scripts/standing-rules.sh",
+        "timeout": 10
+      }
+    }
+  ]
+}

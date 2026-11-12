@@ -59,7 +59,7 @@ export function questionFor(p: Pending, catalog: Catalog, allergies: readonly Al
     case "allergy_question":
       return ALLERGY_QUESTION;
     case "allergy_confirm":
-      return `You said: ${allergyList(p.allergens)}. Is that right? Say yes or no.`;
+      return `Your allergy list will be: ${allergyList(p.allergens)}. Is that right? Say yes or no.`;
     case "place_order":
       return p.room
         ? `Place your order now, shared with your ${p.room} neighbors and paid when it arrives? It goes to the store when the room's hour ends. To deliver alone instead, choose Go to checkout. Say yes or no.`
@@ -80,6 +80,37 @@ export function cartStatusLine(cart: Cart, catalog: Catalog): string {
  */
 export function isNewRequest(text: string): boolean {
   return /\b(?:do|does)\s+(?:you|they|the store)\s+(?:have|sell|carry|stock)\b|\bhave you got\b|\b(?:looking|searching)\s+for\b|\bshow me\b|\bsearch for\b|\bfind me\b|\bwhat else\b|\bwhere (?:is|are)\b|\bhow much (?:is|are|does)\b|\b(?:any|your)\s+(?:coupons?|deals?|specials?)\b/i.test(text);
+}
+
+const MENTIONS_ALLERGY = /\ballerg(?:y|ies|ic)\b|\bintoleran(?:t|ce)\b/i;
+const ASKS_FOR_LIST = /\b(?:what|which)\b[^?]*\b(?:my|i)\b[^?]*\ballerg|\b(?:what|which)\s+(?:food\s+)?allergies\s+(?:do|have|did)\b|\b(?:read|tell me|list|remind me of|say)\b[^?]*\bmy\s+(?:food\s+)?allerg|\bmy\s+(?:saved\s+)?allergies\s*\?/i;
+const CHANGES_LIST =
+  /\b(?:update|change|edit|correct|fix|add|remove|delete|take off|clear)\b[^.?]*\ballerg|\ballerg\w*\b[^.?]*\b(?:changed|anymore|any more)\b|\bno longer\b[^.?]*\ballerg|\bi(?:'m| am)\s+(?:also\s+|now\s+|not\s+)?(?:\w+\s+){0,2}?(?:allergic|intolerant)\b|\bi\s+(?:also\s+|now\s+)?(?:have|got)\s+(?:an?\s+)?(?:\w+\s+){0,3}(?:allergy|allergies|intolerance)\b|\b(?:no|don't have any|do not have any|without)\s+(?:food\s+)?allergies\b|\bmy\s+only\s+allergy\b|\bmy\s+allergies\s+are\b/i;
+// A question about products ("do you have anything I'm allergic to?", "is this safe for my allergies?")
+// is a store question, not a change; "can you update my allergies" is a change.
+const PRODUCT_QUESTION = /^\s*(?:is|are|does|do|will|should|which|what)\b/i;
+
+/**
+ * What the shopper says about their own allergy list, read in code so a change never depends on the model
+ * (user, 2026-11-09): "ask" = read the saved list back, "change" = work out a new list and ask to confirm.
+ * null = not about the saved list (questions about products' allergens go to the store assistant as usual).
+ */
+export function allergyTalk(text: string): "ask" | "change" | null {
+  if (!MENTIONS_ALLERGY.test(text)) return null;
+  if (CHANGES_LIST.test(text) && !(PRODUCT_QUESTION.test(text) && !/\b(?:update|change|edit|add|remove|delete|clear)\b/i.test(text))) return "change";
+  if (ASKS_FOR_LIST.test(text)) return "ask";
+  return null;
+}
+
+/** "Your saved allergies are peanuts and milk." Read back by code, never by the model. */
+export function savedAllergiesLine(allergens: readonly Allergen[]): string {
+  return allergens.length ? `Your saved allergies are ${allergyList(allergens)}.` : "You have no food allergies saved.";
+}
+
+/** Same allergens, in any order. */
+export function sameAllergies(a: readonly Allergen[] | null, b: readonly Allergen[] | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.length === b.length && a.every((x) => b.includes(x));
 }
 
 /** Applies the shopper's classified answer to whatever is pending. Pure. */

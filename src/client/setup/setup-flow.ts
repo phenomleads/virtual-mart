@@ -26,6 +26,8 @@ export type SetupSnapshot = {
 
 const MAX_RECORDING_MS = 15_000; // safety cap if the shopper never chooses Stop recording
 const RETRY_MS = 3_000; // re-check the microphone while the shopper fixes a setting elsewhere
+// 10 minutes of automatic re-checks (200 x 3 s), then the shopper presses Check again (cost-auditor, 2026-11-09).
+const MAX_MIC_RETRIES = 200;
 const LOUD_MS = 400; // Requirement 3.2: at least this much speech counts as "heard"
 const LOUD_LEVEL = 0.08;
 
@@ -43,6 +45,8 @@ export class SetupFlow {
   #playback: HTMLAudioElement | null = null;
   #recordingUrl: string | null = null;
   #disposed = false;
+  /** Automatic microphone re-checks in the current series (MAX_MIC_RETRIES). */
+  #retries = 0;
 
   subscribe = (fn: () => void): (() => void) => {
     this.#listeners.add(fn);
@@ -60,7 +64,9 @@ export class SetupFlow {
     );
   }
 
-  async checkMic(): Promise<void> {
+  /** `auto`: started by the retry timer; a button press starts a new series of retries. */
+  async checkMic(auto = false): Promise<void> {
+    if (!auto) this.#retries = 0;
     this.#timers.clear("retry");
     const result = await requestMic();
     if (this.#disposed) {
@@ -70,7 +76,11 @@ export class SetupFlow {
     if (!result.ok) {
       this.#mark("mic", "fail");
       this.#showFix(fixFor(result.problem, this.platform));
-      if (result.problem !== "dismissed") this.#timers.once("retry", RETRY_MS, () => void this.checkMic());
+      // cost-cap: one-shot, RETRY_MS each, at most MAX_MIC_RETRIES in a row; the button starts a new series
+      if (result.problem !== "dismissed" && this.#retries < MAX_MIC_RETRIES) {
+        this.#retries += 1;
+        this.#timers.once("retry", RETRY_MS, () => void this.checkMic(true));
+      }
       return;
     }
     this.#stream = result.stream;

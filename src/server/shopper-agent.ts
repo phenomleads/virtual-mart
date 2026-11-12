@@ -11,11 +11,11 @@ import { cartTotals, hstCents, unitPriceCents } from "../shared/pricing";
 import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, isOrderRequest, torontoDay, totalWithDelivery, MAX_ORDERS_KEPT, orderTotals, ORDER_RETENTION_MS, torontoTime, type DeliveryRequest, type Order, type OrderView, type Payment } from "../shared/orders";
 import { ALLERGENS, normalizeAllergens, type Allergen, type Catalog, type Product } from "../shared/catalog";
 import { ROOM_HOUR_MS, type RoomKey } from "../shared/rooms";
-import { ALLERGY_QUESTION, cartStatusLine, isNewRequest, questionFor, resolveAnswer, type Pending, type ShopperState } from "../shared/conversation";
+import { ALLERGY_QUESTION, allergyTalk, cartStatusLine, isNewRequest, questionFor, resolveAnswer, sameAllergies, savedAllergiesLine, type Pending, type ShopperState } from "../shared/conversation";
 import { ClientMessage, type CartView, type ServerMessage } from "../shared/protocol";
 import { rewriteForSpeech } from "../shared/speech-rewriter";
 import { TimerRegistry } from "../shared/timers";
-import { classifyAnswer } from "./assistant/classify";
+import { classifyAllergyChange, classifyAnswer } from "./assistant/classify";
 import { CLASSIFY_TIMEOUT_MS, ModelsUnavailableError, TURN_TIMEOUT_MS, withFallback } from "./assistant/models";
 import { modelTurn, type History } from "./assistant/turn";
 import { loadCatalog } from "./catalog-repo";
@@ -44,7 +44,7 @@ const TOO_MANY = "That's a lot of questions for one hour. Please take a short br
  */
 export type RoomRecord = { participants: Partial<Record<RoomKey, string>>; meetingKey: RoomKey | null; hourStart: number; joins: number; capScheduleId: string | null };
 const EMPTY_ROOM: RoomRecord = { participants: {}, meetingKey: null, hourStart: 0, joins: 0, capScheduleId: null };
-export type ShopperRecord = ShopperState & { orders: Order[]; orderNoticeDay: string; lastSeenAt: number; lastActiveAt: number; idleCheckIds: string[]; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord };
+export type ShopperRecord = ShopperState & { orders: Order[]; orderNoticeDay: string; lastSeenAt: number; lastActiveAt: number; idleCheckIds: string[]; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord; allergiesChanged: boolean };
 export const MAX_ROOM_JOINS_PER_HOUR = 60; // Requirement 1.6
 // Requirement 14.5 as changed by Addendum A item 20: the server ends a voice visit when the room's hour
 // ends (at most ROOM_HOUR_MS after a join), instead of after 20 minutes.
@@ -52,7 +52,7 @@ const OTHER_TAB_MESSAGE = "Virtual Mart opened in another tab with your name, so
 type ConnState = { connectedAt: number; mode: "hold" | "flux" };
 type Hold = { holding: boolean; parts: string[] };
 
-const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, orders: [], orderNoticeDay: "", lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: EMPTY_ROOM };
+const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, orders: [], orderNoticeDay: "", lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: EMPTY_ROOM, allergiesChanged: false };
 const HISTORY_MESSAGES = 6; // enough for "add one" after a question; less means fewer stale answers copied
 // Code-written failure lines are kept out of the model's history: models copied them into later answers
 // (2026-11-06: after one apology, every reply started "I am sorry, I am having trouble").
@@ -65,6 +65,8 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   #catalog: Catalog | null = null;
   readonly #timers = new TimerRegistry();
   readonly #holds = new Map<string, Hold>();
+  /** The saved allergies when the current turn started, to tell a change by this turn from one made elsewhere. */
+  #turnStartAllergies: Allergen[] | null = null;
   /** "Your order is on its way" line spoken before this turn's reply, if any. */
   #turnNotice = "";
 
@@ -112,6 +114,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   }
 
   override async onClose(connection: Connection): Promise<void> {
+    // The voice mixin does not call onCallEnd when a socket closes mid-call, so the 150 s call cap is cleared
+    // here too; otherwise a pending timer kept the object awake up to 150 s (cost-auditor, 2026-11-09).
+    this.#timers.clear(`call:${connection.id}`);
     this.#endHold(connection.id);
     await this.#reportTabs(connection.id);
     if (![...this.getConnections()].some((c) => c.id !== connection.id)) await this.#cancelIdleChecks();
@@ -276,23 +281,36 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     return `${which} on its way and will be delivered ${DELIVERY_TIME_TEXT}. `;
   }
 
-  async *#decide(text: string, history: History, catalog: Catalog, signal: AbortSignal): AsyncGenerator<string> {
+  async *#decide(text: string, turnHistory: History, catalog: Catalog, signal: AbortSignal): AsyncGenerator<string> {
     const notice = this.#onItsWayNotice();
     this.#turnNotice = notice; // shown at the start of this turn's reply text too (#finish)
     if (notice) yield notice;
+    let history = turnHistory;
     let state = this.state;
+    // Allergies are read from the saved state at the start of every turn, never from the conversation.
     const allergies = state.allergies ?? [];
+    this.#turnStartAllergies = state.allergies;
+    // Allergies changed since the last turn (dashboard, or a yes to a spoken change): earlier lines in the
+    // conversation may carry old warnings, so the model gets no history this turn (user, 2026-11-09).
+    const allergiesChanged = state.allergiesChanged;
+    if (allergiesChanged) {
+      this.setState({ ...this.state, allergiesChanged: false });
+      history = [];
+    }
+    const talk = allergyTalk(text);
     try {
       // A clear new request replaces a waiting cart question; the allergy question is asked again first,
-      // without counting the request as an unclear answer.
-      if (state.pending && (isNewRequest(text) || isOrderRequest(text) || isCartQuestion(text))) {
-        if (state.pending.kind === "allergy_question" || state.pending.kind === "allergy_confirm") {
-          const reply = `First I need one answer, then ask me again. ${questionFor(state.pending, catalog, allergies)}`;
-          this.#finish(text, state, reply, "none (code)", []);
-          yield reply;
-          return;
-        }
+      // without counting the request as an unclear answer. A change to the allergy list is a new request
+      // too, unless the waiting question is about allergies (then it is the answer).
+      const allergyPending = state.pending?.kind === "allergy_question" || state.pending?.kind === "allergy_confirm";
+      if (state.pending && (isNewRequest(text) || isOrderRequest(text) || isCartQuestion(text) || (talk !== null && !allergyPending))) {
+        if (allergyPending) return yield this.#finish(text, state, `First I need one answer, then ask me again. ${questionFor(state.pending, catalog, allergies)}`, "none (code)", []);
         state = { ...state, pending: null };
+      }
+      // A cart question asked with the old allergy list is asked again with the new one before an answer counts.
+      if (allergiesChanged && (state.pending?.kind === "cart_change" || state.pending?.kind === "choice")) {
+        const again = { ...state.pending, unclear: 0 };
+        return yield this.#finish(text, { ...state, pending: again }, `Your allergies changed. ${savedAllergiesLine(allergies)} So again: ${questionFor(again, catalog, allergies)}`, "none (code)", []);
       }
       if (state.pending) {
         const pending = state.pending;
@@ -302,21 +320,28 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
         if (t.effect === "place_order") {
           const request: DeliveryRequest = pending.kind === "place_order" && pending.room ? { kind: "room" } : { kind: "alone" };
           const placed = await this.#placeOrder(request, "on_delivery");
-          const reply = placed.ok ? placed.spoken : placed.message;
-          this.#finish(text, { ...t.state, cart: this.state.cart }, reply, model, []);
+          const reply = this.#finish(text, { ...t.state, cart: this.state.cart }, placed.ok ? placed.spoken : placed.message, model, [], { orderPlaced: placed.ok });
           if (placed.ok) this.#broadcast({ type: "vm_order", order: placed.view, spoken: placed.spoken, notice: placed.notice });
-          yield reply;
-          return;
+          return yield reply;
         }
-        this.#finish(text, t.state, t.reply, model, []);
-        yield t.reply;
-        return;
+        return yield this.#finish(text, t.state, t.reply, model, []);
       }
       if (state.allergies === null) {
-        const reply = `Hello, I'm your store assistant. ${ALLERGY_QUESTION}`;
-        this.#finish(text, { ...state, pending: { kind: "allergy_question", unclear: 0 } }, reply, "none (code)", []);
-        yield reply;
-        return;
+        return yield this.#finish(text, { ...state, pending: { kind: "allergy_question", unclear: 0 } }, `Hello, I'm your store assistant. ${ALLERGY_QUESTION}`, "none (code)", []);
+      }
+      // The shopper's own allergy list, in code (user, 2026-11-09): read it back, or work out the new list
+      // and ask to confirm it. The model never changes it.
+      if (talk === "ask") {
+        return yield this.#finish(text, state, `${savedAllergiesLine(allergies)} I check every product against them. To change them, say for example: I'm allergic to milk, or use your dashboard.`, "none (code)", []);
+      }
+      if (talk === "change") {
+        const { value: list, model } = await withFallback(this.env.AI, (m, s) => classifyAllergyChange(m, s, allergies, text), { timeoutMs: CLASSIFY_TIMEOUT_MS, parent: signal });
+        if (list === null) {
+          return yield this.#finish(text, { ...state, pending: { kind: "allergy_question", unclear: 0 } }, `${savedAllergiesLine(allergies)} Tell me your full list of food allergies now, or say none.`, model, []);
+        }
+        if (sameAllergies(list, allergies)) return yield this.#finish(text, state, `Nothing to change. ${savedAllergiesLine(allergies)}`, model, []);
+        const confirm: Pending = { kind: "allergy_confirm", allergens: list, unclear: 0 };
+        return yield this.#finish(text, { ...state, pending: confirm }, `${savedAllergiesLine(allergies)} ${questionFor(confirm, catalog, allergies)}`, model, []);
       }
       if (isOrderRequest(text)) {
         const empty = state.cart.length === 0;
@@ -324,21 +349,13 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
         const mine = empty ? null : (await this.env.Registry.getByName("main").roomsOverview(this.name, Date.now())).mine;
         const ask: Pending = mine && !mine.checkedOut ? { kind: "place_order", unclear: 0, room: mine.name } : { kind: "place_order", unclear: 0 };
         const reply = empty ? "Your cart is empty, so there is nothing to order yet. What can I find for you?" : `${cartReadout(state, catalog)} ${questionFor(ask, catalog, allergies)}`;
-        this.#finish(text, empty ? state : { ...state, pending: ask }, reply, "none (code)", []);
-        yield reply;
-        return;
+        return yield this.#finish(text, empty ? state : { ...state, pending: ask }, reply, "none (code)", []);
       }
-      if (isCartQuestion(text)) {
-        const reply = cartReadout(state, catalog);
-        this.#finish(text, state, reply, "none (code)", []);
-        yield reply;
-        return;
-      }
+      if (isCartQuestion(text)) return yield this.#finish(text, state, cartReadout(state, catalog), "none (code)", []);
       yield "Let me check. ";
       const recent = this.state.recentProductIds.flatMap((id) => catalog.get(id) ?? []);
       const { value: outcome, model } = await withFallback(this.env.AI, (m, s) => modelTurn(m, s, text, state, catalog, history, recent), { timeoutMs: TURN_TIMEOUT_MS, isEmpty: (o) => o.modelSilent, parent: signal });
-      this.#finish(text, outcome.state, outcome.reply, model, outcome.shown);
-      yield outcome.reply;
+      yield this.#finish(text, outcome.state, outcome.reply, model, outcome.shown);
     } catch (err) {
       if (!(err instanceof ModelsUnavailableError)) throw err;
       // Requirement 7.5: both models failed; apologise and leave the cart unchanged.
@@ -347,13 +364,27 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     }
   }
 
-  #finish(heard: string, next: ShopperState, said: string, model: string, shown: Product[]): void {
-    const reply = `${this.#turnNotice}${said}`;
+  /**
+   * Saves the turn's result, shows it, and returns the line to speak. If the allergy list was changed
+   * elsewhere (the dashboard) while this turn ran, the answer was worked out with the old list: nothing from
+   * the turn is applied, and the shopper is asked to ask again (accuracy first). The list itself is only
+   * written when this turn changed it, so a dashboard change is never overwritten.
+   */
+  #finish(heard: string, next: ShopperState, said: string, model: string, shown: Product[], opts: { orderPlaced?: boolean } = {}): string {
+    const start = this.#turnStartAllergies;
+    const changedElsewhere = !sameAllergies(this.state.allergies, start);
+    const changedByTurn = !sameAllergies(next.allergies, start);
+    const discard = changedElsewhere && !opts.orderPlaced;
+    const spoken = discard ? `Your allergies just changed while I was answering. ${savedAllergiesLine(this.state.allergies ?? [])} I did not change anything, so please ask me again.` : said;
+    const reply = `${this.#turnNotice}${spoken}`;
     this.#turnNotice = "";
-    const recentProductIds = shown.length ? shown.map((p) => p.id) : this.state.recentProductIds;
-    this.setState({ ...this.state, cart: next.cart, allergies: next.allergies, pending: next.pending, recentProductIds });
+    const shownNow = discard ? [] : shown;
+    const recentProductIds = shownNow.length ? shownNow.map((p) => p.id) : this.state.recentProductIds;
+    if (discard) this.setState({ ...this.state, recentProductIds });
+    else this.setState({ ...this.state, cart: next.cart, allergies: changedByTurn ? next.allergies : this.state.allergies, pending: next.pending, recentProductIds, allergiesChanged: this.state.allergiesChanged || changedByTurn });
     this.#broadcast(this.#stateMessage());
-    this.#broadcast({ type: "vm_turn", heard, reply, model, shown });
+    this.#broadcast({ type: "vm_turn", heard, reply, model, shown: shownNow });
+    return spoken;
   }
 
   // ---- Block party (Requirement 10, 14; called by the Worker over RPC) ---------------------------------
@@ -407,7 +438,8 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   setAllergies(allergies: Allergen[]): Allergen[] {
     const saved = normalizeAllergens(allergies);
     const pending = this.state.pending?.kind === "allergy_question" || this.state.pending?.kind === "allergy_confirm" ? null : this.state.pending;
-    this.setState({ ...this.state, allergies: saved, pending, lastActiveAt: Date.now() });
+    // The next turn reads the new list and gets no old conversation (#decide); a turn running now is not applied (#finish).
+    this.setState({ ...this.state, allergies: saved, pending, lastActiveAt: Date.now(), allergiesChanged: !sameAllergies(saved, this.state.allergies) || this.state.allergiesChanged });
     this.#broadcast(this.#stateMessage());
     return saved;
   }

@@ -41,11 +41,11 @@ export async function signIn(page, user, password, log) {
 
 /** On the dashboard: take a place in a room (for example "Toronto West") unless already in it. */
 export async function enterRoom(page, roomName, log) {
-  const row = page.locator("li", { hasText: roomName }).first();
-  await row.waitFor();
-  if ((await row.innerText()).includes("(your room)")) return log(`already in ${roomName}`);
-  await row.getByRole("button", { name: new RegExp(`^(Enter|Move to) ${roomName}$`) }).click();
-  await page.locator("li", { hasText: `${roomName} (your room)` }).waitFor({ timeout: 10_000 });
+  const card = page.locator("li.room-card", { hasText: roomName }).first();
+  await card.waitFor();
+  if ((await card.innerText()).includes("Your room")) return log(`already in ${roomName}`);
+  await card.getByRole("button", { name: new RegExp(`^(Enter|Move to) ${roomName}$`) }).click();
+  await page.locator("li.room-card.mine", { hasText: roomName }).waitFor({ timeout: 10_000 });
   log(`entered ${roomName}`);
 }
 

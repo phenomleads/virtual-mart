@@ -44,7 +44,7 @@ async function shopper(user) {
 }
 
 async function checkoutWithRoom(page, who) {
-  await page.getByRole("button", { name: "Go to checkout →" }).click();
+  await page.getByRole("button", { name: "Go to checkout" }).click();
   await page.getByRole("heading", { name: "Checkout" }).waitFor();
   const share = page.getByLabel(new RegExp(`Share the delivery with your ${ROOM} neighbors`));
   await share.waitFor({ timeout: 10_000 });
@@ -101,13 +101,13 @@ try {
 
   // A's dashboard: the share dropped to $5.00 and waits for the room's hour.
   await a.getByRole("link", { name: "Dashboard", exact: true }).click();
-  await a.getByRole("heading", { name: /Your orders/ }).waitFor();
+  await a.getByRole("heading", { name: "Your orders", exact: true }).waitFor();
   const aOrder = a.locator("li", { hasText: orderA ?? "none" }).filter({ has: a.locator(".order") });
   await aOrder.first().waitFor({ timeout: 10_000 });
   const aText = await aOrder.first().innerText();
   check("A: dashboard shows 2 orders sharing and a $5.00 share now", aText.includes("2 orders share the $10.00 delivery") && aText.includes("$5.00 now"));
   check("A: dashboard status is waiting for the hour", aText.includes("Waiting:"));
-  check("A: room picker shows the room with 2 people", (await a.locator("li", { hasText: `${ROOM} (your room)` }).innerText()).includes("2 of 5 people"));
+  check("A: room picker shows the room with 2 people", (await a.locator("li.room-card.mine", { hasText: ROOM }).innerText()).includes("2 of 5 people"));
   check("A: a checked-out shopper cannot leave the room", (await a.getByRole("button", { name: `Leave ${ROOM}` }).count()) === 0);
 
   // One store tab per username (Addendum A item 16): B's first tab stops when B opens a second one.

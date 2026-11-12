@@ -81,6 +81,7 @@ Each task cites the requirements it covers. Test online, not on localhost (user)
     - _Requirements: Addendum A 17, 18, 23_
   - [x] 10.7 Online: store-ui 15/15, checkout with two shoppers in one room 19/19 (shares, members' orders, live transcription to the shared log, one tab), room limits on one room, axe-core 0 violations on 8 screens, eval 11/11, server cap alarm at the room's end fired on time (nocaps; the server's 31-minute idle backstop had already ended the voice visit)
     - _Requirements: Addendum A 19_
+  - [x] 10.9 Allergies always current (D94): no write-back over a dashboard change, history reset after a change, waiting cart question re-asked, spoken read-back and change in code (classifyAllergyChange), allergy claim guard; dashboard on the Stage in the store's look; top-left Dashboard back button. Live eval 14/14 three times after the deploy settled, store-ui 15/15, checkout 19/19, axe-core 0 violations (deploy 9a39a8fc)
   - [ ] 10.8 User run of the checklist (e2e-checklist.md, sections D and E rewritten for rooms)
 
 - [ ] 9. Final checkpoint: PRD01, ADRs, evidence and both specs up to date; ask the user to review

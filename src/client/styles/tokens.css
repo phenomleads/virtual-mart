@@ -87,4 +87,10 @@
   /* contrast: --d-gold-edge on --d-panel ui */
   /* contrast: --d-mic-blue-edge on --d-panel ui */
   /* contrast: --d-blue on --d-panel ui */
+  /* Dashboard (2026-11-09) */
+  /* contrast: --d-gold-edge on --d-card ui */
+  /* contrast: --d-coupon on --d-card */
+  /* contrast: --d-mic-blue-edge on --d-card ui */
+  /* contrast: --d-input-edge on --d-card ui */
+  /* contrast: --d-text on --d-warn-bg */
 }

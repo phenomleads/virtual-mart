@@ -5,7 +5,8 @@ import { stageScale } from "../../shared/stage-fit";
 
 const fit = () => stageScale(window.innerWidth, window.innerHeight);
 
-export function Stage({ children }: { children: ReactNode }) {
+/** `variant` adds a layout class for another page on the same Stage (for example "dash", the dashboard). */
+export function Stage({ children, variant }: { children: ReactNode; variant?: string }) {
   const [scale, setScale] = useState(fit);
   useEffect(() => {
     const onResize = () => setScale(fit());
@@ -14,7 +15,7 @@ export function Stage({ children }: { children: ReactNode }) {
   }, []);
   return (
     <div className="stage-frame">
-      <div className="stage" style={{ transform: `translate(-50%, -50%) scale(${scale})` }}>
+      <div className={variant ? `stage ${variant}` : "stage"} style={{ transform: `translate(-50%, -50%) scale(${scale})` }}>
         {children}
       </div>
     </div>

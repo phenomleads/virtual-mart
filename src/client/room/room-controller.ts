@@ -53,6 +53,8 @@ export class RoomController {
   #holding = false;
   #mic: MicQueue | null = null;
   #lineSeq = 0;
+  /** Bumped by each join and each leave; a join that sees a newer value stops. */
+  #joinGen = 0;
   /** The room whose voice chat this page is in. */
   #room: MyRoom | null = null;
 
@@ -74,22 +76,37 @@ export class RoomController {
   /** Joins the voice chat of the shopper's room (Requirement 10.11). Safe to call again while joining or in. */
   async join(): Promise<boolean> {
     if (this.#snap.status !== "out") return this.#snap.status === "in";
+    // A leave() while this join waits (tab hidden, paused, page left) bumps the generation; the join then
+    // leaves the meeting itself, so no participant stays connected and billed (cost-auditor, 2026-11-09).
+    const gen = ++this.#joinGen;
+    const cancelled = () => gen !== this.#joinGen;
     this.#update({ status: "joining" });
     const res = await api.roomToken();
+    if (cancelled()) return false;
     if (!res.ok) {
       this.#update({ status: "out" });
       this.#events.onProblem(res.message); // no room, hourly limit, or unavailable (10.12)
       return false;
     }
+    let meeting: Meeting | null = null;
+    let joined = false;
     try {
-      const meeting = await RealtimeKitClient.init({ authToken: res.token, defaults: { audio: false, video: false } });
+      meeting = await RealtimeKitClient.init({ authToken: res.token, defaults: { audio: false, video: false } });
+      if (cancelled()) return false;
       await meeting.join();
-      this.#meeting = meeting;
+      joined = true;
+      if (cancelled()) {
+        await meeting.leave().catch(() => undefined);
+        void api.roomLeave();
+        return false;
+      }
+      const m = meeting;
+      this.#meeting = m;
       this.#room = res.room;
-      this.#wire(meeting);
-      this.#mountAudio(meeting);
+      this.#wire(m);
+      this.#mountAudio(m);
       this.#mic = new MicQueue(
-        { isOn: () => meeting.self.audioEnabled, enable: () => meeting.self.enableAudio(), disable: () => meeting.self.disableAudio() },
+        { isOn: () => m.self.audioEnabled, enable: () => m.self.enableAudio(), disable: () => m.self.disableAudio() },
         () => this.#holding,
         (err) => this.#events.onProblem(`The block party microphone had a problem: ${String(err)}. Hold J to try again.`),
       );
@@ -103,6 +120,11 @@ export class RoomController {
       this.#resetIdle();
       return true;
     } catch (err) {
+      const wasCancelled = cancelled();
+      // Joined, then something after it failed: leave, so the session does not stay connected.
+      if (meeting && this.#meeting === meeting) await this.leave();
+      else if (joined && meeting) await meeting.leave().catch(() => undefined);
+      if (wasCancelled) return false;
       this.#update({ status: "out" });
       void api.roomLeave();
       this.#events.onProblem(`Could not join the block party: ${String(err)}. Hold J to try again.`);
@@ -133,6 +155,8 @@ export class RoomController {
   /** Leaves the voice chat. `capMessage` is set when a cap ended the visit (spoken and shown by the store). */
   async leave(capMessage?: string): Promise<void> {
     this.#timers.clearAll();
+    this.#joinGen += 1; // a join still waiting gives up and leaves the meeting itself
+    if (this.#snap.status === "joining") this.#update({ status: "out" });
     const meeting = this.#meeting;
     this.#meeting = null;
     this.#room = null;

@@ -2,7 +2,7 @@
 // proposal tools only; no tool changes the cart. A proposal ends the turn with a question written by code.
 import { generateText, hasToolCall, stepCountIs, tool, type LanguageModel } from "ai";
 import { z } from "zod";
-import { cartStatusLine, questionFor, type Pending, type ShopperState } from "../../shared/conversation";
+import { cartStatusLine, questionFor, savedAllergiesLine, type Pending, type ShopperState } from "../../shared/conversation";
 import { ALLERGENS, ambiguousCandidates, couponProducts, isCouponRequest, describeForModel, describeProduct, searchCatalog, type Catalog, type Product } from "../../shared/catalog";
 import { cartTotalCents } from "../../shared/cart";
 import { formatDollars } from "../../shared/money";
@@ -17,7 +17,9 @@ const SYSTEM = `You are the store assistant at Virtual Mart, a grocery store. Yo
 Rules:
 - Only talk about products from the product list below or from search_catalog. Never invent products, prices, coupons or label facts. If nothing matches, say Virtual Mart does not carry it.
 - For each product you mention: name, price and unit, any coupon, and any allergen or label warning. Mention at most ${MAX_SPOKEN_PRODUCTS} products, then ask if they want to hear more.
+- The "Shopper's saved allergies" line below is always the shopper's current list. It overrides anything said earlier in the conversation, including earlier warnings. Check every product you mention against it.
 - If a product contains one of the shopper's saved allergies, say that warning first.
+- You cannot change the saved allergies, and you must never say that you saved, noted or updated them.
 - When the shopper asks about sugar, salt, sodium, calories, fat or protein, say the number from the product's Nutrition data, per 100 grams. Never answer with only "high" or "low".
 - You cannot change the cart, and you must never say that you added, removed or changed anything. When the shopper asks to add, remove or change the amount of a product, including short requests like "add one", "add it" or "yes, add that" about the product just discussed, call propose_cart_change in this turn with that product's id. Never ask "shall I add it?" or "does that look right?" yourself: the tool asks the shopper for you.
 - If the shopper asks to add a kind of product and more than one product matches, call propose_choice with the matching ids. Never pick one for them.
@@ -51,6 +53,13 @@ export function quantityIn(text: string): number {
 /** True when text tells the shopper their cart changed. Only code-written replies may say that. */
 export function claimsCartChange(text: string): boolean {
   return CLAIM.test(text);
+}
+
+const ALLERGY_CLAIM = /\b(?:i(?:'ve| have|'ll| will)?|we(?:'ve| have|'ll| will)?)\s+(?:just\s+|now\s+)?(?:save|saved|update|updated|note|noted|change|changed|add|added|remove|removed|record|recorded|made a note of)\b[^.!?]*\ballerg|\ballerg\w*\b[^.!?]*\b(?:has|have)\s+been\s+(?:saved|updated|changed|noted|recorded|added|removed)\b/i;
+
+/** True when text tells the shopper their saved allergies changed. Only code saves them, after a yes. */
+export function claimsAllergyChange(text: string): boolean {
+  return ALLERGY_CLAIM.test(text);
 }
 
 export async function modelTurn(model: LanguageModel, signal: AbortSignal, text: string, state: ShopperState, catalog: Catalog, history: History, recent: readonly Product[]): Promise<TurnOutcome> {
@@ -178,7 +187,10 @@ ${recent.length ? recent.map((p) => `- id ${p.id}: ${p.name}`).join("\n") : "- n
   // Claim guard (ADR002): the model may not say the cart changed; only code changes it, after a yes.
   // Seen 2026-11-06: "I have added one Lakeview Old Cheddar Cheese to your cart" with an empty cart.
   const modelText = result.text.trim();
-  if (!codeReply && claimsCartChange(modelText)) {
+  if (!codeReply && claimsAllergyChange(modelText)) {
+    console.warn(JSON.stringify({ event: "allergy_claim_guard", text: modelText.slice(0, 200) }));
+    codeReply = `I haven't changed your allergies. ${savedAllergiesLine(allergies)} To change them, say for example: I'm allergic to milk, or use your dashboard.`;
+  } else if (!codeReply && claimsCartChange(modelText)) {
     console.warn(JSON.stringify({ event: "claim_guard", text: modelText.slice(0, 200) }));
     codeReply = `I haven't changed your cart. ${cartStatusLine(next.cart, catalog)} To add something, say the product and how many, for example: add two Roma tomatoes.`;
   }

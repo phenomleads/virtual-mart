@@ -63,14 +63,20 @@ describe("Property 1: the cart changes only after a yes to a cart change (Requir
 describe("Property 4: allergy warning always comes before the question (Requirement 17.4)", () => {
   it("every proposal of a product containing a saved allergy names the allergen before the question", () => {
     fc.assert(
-      fc.property(fc.constantFrom(...ids), allergensArb, fc.integer({ min: 1, max: 20 }), (productId, saved, quantity) => {
-        const product = TEST_CATALOG.get(productId);
-        if (!product) return false;
-        const text = questionFor({ kind: "cart_change", change: { action: "add", productId, quantity }, unclear: 0 }, TEST_CATALOG, saved);
+      // Any allergen list on the product, not only the test catalog's: its products have at most one allergen
+      // each, so a warning that named only the first allergen passed (mutation study 2026-11-11).
+      fc.property(fc.constantFrom(...ids), allergensArb, allergensArb, fc.integer({ min: 1, max: 20 }), (productId, productAllergens, saved, quantity) => {
+        const base = TEST_CATALOG.get(productId);
+        if (!base) return false;
+        const product = { ...base, allergens: productAllergens };
+        const catalog = new Map(TEST_CATALOG).set(productId, product);
+        const text = questionFor({ kind: "cart_change", change: { action: "add", productId, quantity }, unclear: 0 }, catalog, saved);
         const hits = product.allergens.filter((a) => saved.includes(a));
         if (hits.length === 0) return !text.includes("Warning:");
-        const warning = text.slice(0, text.indexOf("Say yes or no"));
-        return warning.includes("Warning:") && hits.every((a) => warning.slice(warning.indexOf("Warning:")).includes(a));
+        // Only the warning sentence counts, so an allergen word elsewhere in the text cannot pass it.
+        const start = text.indexOf("Warning:");
+        const sentence = start < 0 ? "" : text.slice(start, text.indexOf(".", start) + 1);
+        return start >= 0 && start < text.indexOf("Say yes or no") && hits.every((a) => sentence.includes(a));
       }),
       { numRuns: 1000 },
     );
@@ -82,5 +88,36 @@ describe("new request while a question waits (user test 2026-11-08)", () => {
     const { isNewRequest } = await import("./conversation");
     for (const s of ["do you have cheese", "Do you sell eggs?", "show me the bread", "I'm looking for milk", "any coupons today"]) expect(isNewRequest(s)).toBe(true);
     for (const s of ["yes", "no thanks", "the second one", "add it", "yeah sure, go ahead", "I have no allergies", "milk"]) expect(isNewRequest(s)).toBe(false);
+  });
+});
+
+describe("talk about the shopper's own allergies (user, 2026-11-09)", () => {
+  it("reads changes, list questions and product questions apart", async () => {
+    const { allergyTalk } = await import("./conversation");
+    const change = [
+      "I'm allergic to peanuts",
+      "I am also allergic to milk",
+      "I'm not allergic to eggs anymore",
+      "I have a sesame allergy",
+      "I have no allergies",
+      "I don't have any allergies now",
+      "please update my allergies",
+      "can you change my allergies",
+      "add milk to my allergies",
+      "remove peanuts from my allergies",
+      "my only allergy is soy",
+      "my allergies are milk and eggs",
+      "I'm lactose intolerant",
+    ];
+    const ask = ["what are my allergies", "Which allergies do I have?", "tell me my allergies", "read my food allergies"];
+    const neither = ["do you have anything I'm allergic to", "is the granola safe for my allergies", "what allergens are in the granola", "do you have tomatoes", "add two roma tomatoes", "yes"];
+    expect(change.filter((s) => allergyTalk(s) !== "change")).toEqual([]);
+    expect(ask.filter((s) => allergyTalk(s) !== "ask")).toEqual([]);
+    expect(neither.filter((s) => allergyTalk(s) !== null)).toEqual([]);
+  });
+
+  it("compares allergy lists in any order", async () => {
+    const { sameAllergies } = await import("./conversation");
+    expect([sameAllergies(["milk", "eggs"], ["eggs", "milk"]), sameAllergies(["milk"], ["milk", "eggs"]), sameAllergies(null, []), sameAllergies(null, null)]).toEqual([true, false, false, true]);
   });
 });

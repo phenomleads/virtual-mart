@@ -16,9 +16,9 @@
   box-sizing: border-box;
   display: grid;
   grid-template-columns: 3fr 4fr 3fr;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr); /* top bar, then the three columns */
   gap: 16px;
-  padding: 16px 16px 8px;
+  padding: 16px;
   background: var(--d-bg);
   color: var(--d-text);
   font: 24px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -60,6 +60,38 @@
 .col > h2 {
   font-size: 34px;
   text-align: center;
+}
+/* Store top bar: back to the dashboard on the left, then the shopper's room and its clock. */
+.store-top {
+  grid-column: 1 / 4;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  background: var(--d-panel);
+  border: 2px solid var(--d-edge);
+  border-radius: 18px;
+  padding: 8px 16px;
+}
+.store-top-room {
+  font-size: 24px;
+  color: var(--d-muted);
+}
+.store-top-room strong {
+  color: var(--d-gold);
+}
+.stage .back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 60px;
+  padding: 8px 20px 8px 14px;
+  border-radius: 14px;
+  border: 3px solid var(--d-gold-edge);
+  background: var(--d-panel-2);
+  color: var(--d-text);
+  font-size: 26px;
+  font-weight: 800;
+  text-decoration: none;
 }
 .stage-footer {
   grid-column: 1 / 4;
@@ -317,7 +349,11 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: repeat(3, minmax(0, 1fr));
+  /* Rows grow with their text; the list scrolls when 6 cards do not fit (user, 2026-11-09). */
+  grid-auto-rows: max-content;
+  align-content: start;
+  overflow-y: auto;
+  padding-right: 4px;
   gap: 10px;
 }
 .card {
@@ -416,11 +452,24 @@
 }
 .pager {
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
-  gap: 10px;
-  font-size: 18px;
+  gap: 8px;
+  font-size: 20px;
+}
+.stage .pager button {
+  min-width: 52px;
+  font-weight: 700;
+}
+.stage .pager .page-num[aria-current="page"] {
+  background: var(--d-gold);
+  border-color: var(--d-gold-edge);
+  color: var(--d-on-gold);
+}
+.stage .pager button[aria-disabled="true"] {
   color: var(--d-muted);
+  border-style: dashed;
+  cursor: default;
 }
 
 /* Cart panel */
@@ -510,7 +559,8 @@
 }
 .cart-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 10px;
 }
 .stage .checkout-btn {

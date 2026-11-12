@@ -51,6 +51,16 @@ Before a VoiceOver test on the Mac: the Chrome DevTools MCP server must be off i
 7. Voice: say "check out", then "no": nothing changes.
 8. Hold J: "Choose a room first to talk with your neighbors."
 
+## C2. Allergies always current
+1. Store open in one tab, dashboard in another. On the dashboard check milk and save. Back in the store: the screen reader says "Allergies updated", milk products show the warning, and "do you have milk?" warns about milk first.
+2. Say "what are my allergies?": the list is read back.
+3. Say "I'm also allergic to sesame": the assistant reads the new list and asks; say yes. The dashboard shows sesame checked after a reload.
+4. Say "I'm not allergic to sesame anymore", then yes: sesame is gone.
+5. Ask for a product, and while the question waits, change allergies on the dashboard: the next answer asks the question again with the new warnings.
+6. The store's top bar: "← Dashboard" opens the dashboard; New order comes back. In a room, the bar shows the room and minutes left.
+7. Press and release F, then J (in a room): you hear "... enabled" at the press and "... disabled" at the release.
+8. A card with long text (Honey Almond Granola): nothing is cut off; the card list scrolls. Pages: Previous, 1, 2, Next.
+
 ## D. Neighborhood rooms (two laptops, two names, same room)
 1. Laptop 1, dashboard: the 4 Toronto rooms. Enter Toronto West: "You are in Toronto West until ..." and its clock (about 60 minutes left).
 2. Laptop 2, dashboard: Toronto West shows 1 of 5 people and the same end time. Enter it.
@@ -64,6 +74,7 @@ Before a VoiceOver test on the Mac: the Chrome DevTools MCP server must be off i
 10. Optional: in the last 10 minutes, a third name cannot enter Toronto West; its dashboard says when it opens again, and says so (spoken) when it does.
 
 ## E. Screen readers
+Before VoiceOver on the Mac: in Kiro's MCP Servers panel turn `devtools` off, then quit Chrome with Cmd+Q and reopen it (PRD01 D68).
 VoiceOver on macOS, then NVDA on Windows:
 1. Headings: Talk, the search results, Your cart; on Checkout: Checkout, Your items, Delivery and Payment groups.
 2. Tabs: VoiceOver says "Store assistant, selected, tab 1 of 2"; arrow keys switch tabs.

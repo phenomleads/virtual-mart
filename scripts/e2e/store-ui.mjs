@@ -22,7 +22,12 @@ const browser = await launchChrome(wav);
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.addInitScript(() => {
-    speechSynthesis.speak = () => {}; // silent test run
+    // Silent test run; what would have been spoken is kept for the checks.
+    window.vmSaid = [];
+    speechSynthesis.speak = (u) => {
+      window.vmSaid.push(u.text);
+      setTimeout(() => u.onend?.(new Event("end")), 50);
+    };
   });
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -63,6 +68,14 @@ try {
   await page.waitForFunction(() => document.querySelector(".cart-line .n")?.textContent?.includes("1"), null, { timeout: 10_000 });
   check("minus button lowers the quantity", true);
 
+  // Numbered pages (user, 2026-11-09): 10 products, 6 per page.
+  await page.getByLabel("Search products").fill("");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("button", { name: "Page 2" }).click();
+  check("page 2 shows the other 4 products and is marked current", (await page.locator(".card").count()) === 4 && (await page.getByRole("button", { name: "Page 2" }).getAttribute("aria-current")) === "page");
+  const lastAdd = page.locator(".card").last().locator(".add-btn");
+  check("long cards are not cut off: the last card's Add button can be scrolled into view", await lastAdd.scrollIntoViewIfNeeded().then(() => lastAdd.isVisible()));
+
   await page.getByRole("button", { name: /Coupons \(\d+\)/ }).click();
   await page.getByRole("heading", { name: /Coupons today/ }).waitFor();
   check("Coupons button lists 6 products", (await page.locator(".card").count()) === 6);
@@ -74,6 +87,8 @@ try {
   await page.waitForTimeout(4_000);
   await gold.click();
   check("gold mic turns off after the second press", (await gold.getAttribute("aria-pressed")) === "false");
+  const said = await page.evaluate(() => window.vmSaid.join(" | "));
+  check("spoken cues: 'store assistant enabled' on, 'store assistant disabled' off", /store assistant enabled/.test(said) && /store assistant disabled/.test(said));
   await page.locator(".talk-list li").nth(1).waitFor({ timeout: 45_000 });
   check("store assistant answered the spoken request", (await page.locator(".talk-list").innerText()).includes("Store assistant"));
 
@@ -89,7 +104,11 @@ try {
   await page.keyboard.up("j");
   await page.locator(".problem-box", { hasText: "Choose a room first to talk with your neighbors" }).waitFor({ timeout: 10_000 }).catch(() => {});
   check("J outside a room says: Choose a room first", (await page.locator(".problem-box").innerText().catch(() => "")).includes("Choose a room first"));
-  check("store links to the dashboard for orders and rooms", (await page.getByRole("link", { name: /Orders and rooms/ }).count()) === 1);
+  // The back button to the dashboard is the first control, top left of the store (user, 2026-11-09).
+  const back = page.getByRole("link", { name: "Dashboard", exact: true });
+  const backBox = await back.boundingBox();
+  const stageBox = await page.locator(".stage").boundingBox();
+  check("Dashboard back button is top left and large", (await back.count()) === 1 && backBox.x - stageBox.x < stageBox.width * 0.1 && backBox.y - stageBox.y < stageBox.height * 0.1 && backBox.height >= 0.05 * stageBox.height);
 
   check("no page errors", errors.length === 0);
   for (const e of errors) log(`error: ${e.slice(0, 200)}`);

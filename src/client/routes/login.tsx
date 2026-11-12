@@ -8,7 +8,7 @@ export const Route = createFileRoute("/login")({ component: LoginPage });
 
 function LoginPage() {
   const navigate = useNavigate();
-  const heading = usePageHeading();
+  const heading = usePageHeading("Sign in - Virtual Mart");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const errorId = useId();
