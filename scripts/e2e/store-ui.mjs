@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Phase 2 store screen, online smoke test in real Chrome (keyboard and mouse, fake microphone):
-// typed search, Add to cart, + and -, Coupons, the gold mic button (press, talk, press again), tab switch,
-// J outside a room. Speech is silenced in the test browser, so nothing plays out loud on this computer.
-// The username must not hold a place in a room this hour (it leaves one first if it can).
+// Phase 2 & Phase 3 store screen, online smoke test in real Chrome (keyboard and mouse, fake microphone):
+// ThemeToggle ("Light mode" in dark, "Dark mode" in light, aria-pressed true in light), 30 products (5 pages),
+// 12 coupons, typed search, Add to cart, + and -, the gold mic button (press, talk, press again), tab switch,
+// Block party "Go to dashboard to select or create a room" link, and J outside a room.
 // Usage: SITE_PASSWORD=... node scripts/e2e/store-ui.mjs <username> <request.wav>
 import { goToStore, launchChrome, logger, signIn } from "./chrome-session.mjs";
 
@@ -32,23 +32,40 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await signIn(page, user, process.env.SITE_PASSWORD, log);
-  const leave = page.getByRole("button", { name: /^Leave Toronto/ });
+  const leave = page.getByRole("button", { name: /^Leave / });
   if (await leave.count()) {
-    await leave.click();
-    await page.getByText(/You left Toronto/).first().waitFor();
+    await leave.first().click();
+    await page.getByText(/You left /).first().waitFor();
     log("left the room first");
   }
   await goToStore(page, log);
 
+  // ThemeToggle check (Phase 3 F2, Requirement 10.1, 10.2)
+  const themeBtn = page.locator(".theme-toggle-btn");
+  const initialLabel = await themeBtn.innerText();
+  const initialPressed = await themeBtn.getAttribute("aria-pressed");
+  check("ThemeToggle starts in dark mode ('Light mode', aria-pressed=false)", initialLabel === "Light mode" && initialPressed === "false");
+  await themeBtn.click();
+  check(
+    "ThemeToggle switches to light mode ('Dark mode', aria-pressed=true, data-theme=light)",
+    (await themeBtn.innerText()) === "Dark mode" &&
+      (await themeBtn.getAttribute("aria-pressed")) === "true" &&
+      (await page.locator("html").getAttribute("data-theme")) === "light",
+  );
+  await themeBtn.click();
+  check("ThemeToggle switches back to dark mode", (await page.locator("html").getAttribute("data-theme")) === "dark");
+
   const cartLines = page.locator(".cart-line");
   // Start from an empty cart.
   while ((await cartLines.count()) > 0) {
+    // oxlint-disable-next-line no-await-in-loop
     await cartLines.first().locator(".remove-btn").click();
+    // oxlint-disable-next-line no-await-in-loop
     await page.waitForTimeout(700);
   }
   const box = await page.locator(".stage").boundingBox();
   check("stage keeps 16:9 when scaled", Math.abs(box.width / box.height - 16 / 9) < 0.01);
-  check("shows all products first", (await page.locator(".card").count()) === 6);
+  check("shows first 6 of 30 products", (await page.locator(".card").count()) === 6 && (await page.getByRole("heading", { name: /All products: 1 to 6 of 30/ }).count()) === 1);
 
   await page.getByLabel("Search products").fill("tomatoes");
   await page.getByRole("button", { name: "Search", exact: true }).click();
@@ -68,17 +85,17 @@ try {
   await page.waitForFunction(() => document.querySelector(".cart-line .n")?.textContent?.includes("1"), null, { timeout: 10_000 });
   check("minus button lowers the quantity", true);
 
-  // Numbered pages (user, 2026-11-09): 10 products, 6 per page.
+  // Numbered pages: 30 products, 6 per page (5 pages).
   await page.getByLabel("Search products").fill("");
   await page.getByRole("button", { name: "Search", exact: true }).click();
-  await page.getByRole("button", { name: "Page 2" }).click();
-  check("page 2 shows the other 4 products and is marked current", (await page.locator(".card").count()) === 4 && (await page.getByRole("button", { name: "Page 2" }).getAttribute("aria-current")) === "page");
+  await page.getByRole("button", { name: "Page 5" }).click();
+  check("page 5 shows the last 6 of 30 products and is marked current", (await page.locator(".card").count()) === 6 && (await page.getByRole("button", { name: "Page 5" }).getAttribute("aria-current")) === "page");
   const lastAdd = page.locator(".card").last().locator(".add-btn");
   check("long cards are not cut off: the last card's Add button can be scrolled into view", await lastAdd.scrollIntoViewIfNeeded().then(() => lastAdd.isVisible()));
 
-  await page.getByRole("button", { name: /Coupons \(\d+\)/ }).click();
-  await page.getByRole("heading", { name: /Coupons today/ }).waitFor();
-  check("Coupons button lists 6 products", (await page.locator(".card").count()) === 6);
+  await page.getByRole("button", { name: /Coupons \(12\)/ }).click();
+  await page.getByRole("heading", { name: /Coupons today: 1 to 6 of 12/ }).waitFor();
+  check("Coupons button lists 12 products across 2 pages", (await page.locator(".card").count()) === 6);
 
   // Gold mic button: press, the fake microphone says the request, press again to send.
   const gold = page.getByRole("button", { name: "Talk to the store assistant" });
@@ -94,6 +111,11 @@ try {
 
   await page.getByRole("tab", { name: /Block party/ }).click();
   check("Block party tab selected", (await page.getByRole("tab", { name: /Block party/ }).getAttribute("aria-selected")) === "true");
+  const goDashLink = page.locator("a.go-dash-btn");
+  check(
+    "Block party tab shows 'Go to dashboard to select or create a room' link when in no room",
+    (await goDashLink.count()) === 1 && (await goDashLink.getAttribute("href")) === "/dashboard?focus=rooms",
+  );
   await page.keyboard.press("ArrowLeft");
   check("arrow key returns to the store assistant tab", (await page.getByRole("tab", { name: /Store assistant/ }).getAttribute("aria-selected")) === "true");
 

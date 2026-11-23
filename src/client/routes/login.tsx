@@ -2,6 +2,9 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { USERNAME_MIN, normalizeUsername } from "../../shared/username";
 import { api } from "../api";
+import { Announcer } from "../status/announcer";
+import { StatusAnnouncer } from "../status/StatusAnnouncer";
+import { ThemeToggle } from "../ThemeToggle";
 import { usePageHeading } from "../use-page-heading";
 
 export const Route = createFileRoute("/login")({ component: LoginPage });
@@ -9,11 +12,12 @@ export const Route = createFileRoute("/login")({ component: LoginPage });
 function LoginPage() {
   const navigate = useNavigate();
   const heading = usePageHeading("Sign in - Virtual Mart");
+  const [announcer] = useState(() => new Announcer());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const errorId = useId();
   const errorRef = useRef<HTMLParagraphElement>(null);
-  // Errors are read out by moving focus to them (the app has one live region, on the store page).
+  // Errors are read out by moving focus to them (the app has one live region, StatusAnnouncer).
   useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
@@ -39,7 +43,13 @@ function LoginPage() {
 
   return (
     <>
-      <h1 ref={heading} tabIndex={-1}>Welcome to Virtual Mart</h1>
+      <StatusAnnouncer announcer={announcer} />
+      <header className="page-top">
+        <h1 ref={heading} tabIndex={-1}>
+          Welcome to Virtual Mart
+        </h1>
+        <ThemeToggle announcer={announcer} />
+      </header>
       <p>A grocery store you can shop by voice. Sign in to start.</p>
       <form onSubmit={(e) => void onSubmit(e)} noValidate aria-describedby={error ? errorId : undefined}>
         <p>

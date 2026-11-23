@@ -12,6 +12,7 @@ import { CartPanel, ProductPanel, TalkPanel } from "../store/components";
 import { Stage } from "../store/stage";
 import { CheckoutScreen } from "../store/checkout";
 import { StoreSession } from "../store/store-session";
+import { ThemeToggle } from "../ThemeToggle";
 import { usePageHeading } from "../use-page-heading";
 
 export const Route = createFileRoute("/")({
@@ -34,7 +35,7 @@ function StorePage() {
     () =>
       new StoreSession(username, ptt ?? "hold", () => {
         setupPass.clear();
-        void navigate({ to: "/setup" });
+        void navigate({ to: "/setup", search: { reason: "mic-lost" } });
       }),
   );
   useEffect(() => {
@@ -74,6 +75,7 @@ function StoreView({ session }: { session: StoreSession }) {
             "Not in a neighborhood room. Choose one on your dashboard to share a delivery and talk with neighbors."
           )}
         </p>
+        <ThemeToggle announcer={session.announcer} onThemeChange={(t) => session.syncTheme(t)} />
       </header>
       <TalkPanel snap={snap} room={room} session={session} />
       {snap.screen === "store" && (

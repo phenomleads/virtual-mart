@@ -5,7 +5,7 @@ import { TEST_SITE_PASSWORD } from "./apply-migrations";
 const post = (path: string, body: unknown, ip = "9.9.9.9") =>
   exports.default.fetch(`https://example.com${path}`, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify(body) });
 
-describe("login and session (Requirement 1.1-1.3)", () => {
+describe("login and session (Requirement 1.1-1.3, Phase 3 Requirement 20.3-20.4)", () => {
   it("refuses a wrong password and a short username, in plain words", async () => {
     const wrong = await post("/api/login", { username: "margaret1", password: "nope" });
     expect(wrong.status).toBe(401);
@@ -15,18 +15,34 @@ describe("login and session (Requirement 1.1-1.3)", () => {
     expect(await short.json()).toMatchObject({ message: expect.stringContaining("at least 7") });
   });
 
-  it("signs in, sets a 30-day HttpOnly cookie, and the cookie opens the API", async () => {
+  it("signs in, sets a 30-day HttpOnly vm_session cookie and non-HttpOnly vm_signed_in=1 cookie, and logout clears both", async () => {
     const res = await post("/api/login", { username: "Margaret1", password: TEST_SITE_PASSWORD });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, username: "margaret1" });
-    const cookie = res.headers.get("set-cookie") ?? "";
-    expect(cookie).toMatch(/vm_session=/);
-    expect(cookie).toMatch(/HttpOnly/i);
-    expect(cookie).toMatch(/Max-Age=2592000/);
-    const session = await exports.default.fetch("https://example.com/api/session", { headers: { cookie: cookie.split(";")[0] ?? "" } });
+    const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get("set-cookie") ?? ""];
+    const sessionHeader = setCookies.find((c) => c.startsWith("vm_session=")) ?? "";
+    const flagHeader = setCookies.find((c) => c.startsWith("vm_signed_in=")) ?? "";
+
+    expect(sessionHeader).toMatch(/vm_session=/);
+    expect(sessionHeader).toMatch(/HttpOnly/i);
+    expect(sessionHeader).toMatch(/Max-Age=2592000/);
+
+    expect(flagHeader).toMatch(/^vm_signed_in=1;/);
+    expect(flagHeader).toMatch(/SameSite=Lax/i);
+    expect(flagHeader).not.toMatch(/HttpOnly/i);
+
+    const cookiePair = sessionHeader.split(";")[0] ?? "";
+    const session = await exports.default.fetch("https://example.com/api/session", { headers: { cookie: cookiePair } });
     expect(await session.json()).toEqual({ ok: true, username: "margaret1" });
-    const catalog = await exports.default.fetch("https://example.com/api/catalog", { headers: { cookie: cookie.split(";")[0] ?? "" } });
-    expect(((await catalog.json()) as { products: unknown[] }).products).toHaveLength(10);
+
+    const logout = await exports.default.fetch("https://example.com/api/logout", {
+      method: "POST",
+      headers: { cookie: cookiePair },
+    });
+    expect(logout.status).toBe(200);
+    await logout.text();
+    const logoutCookies = logout.headers.getSetCookie ? logout.headers.getSetCookie() : [logout.headers.get("set-cookie") ?? ""];
+    expect(logoutCookies.some((c) => c.startsWith("vm_signed_in=;"))).toBe(true);
   });
 
   it.each(["/api/session", "/api/catalog"])("%s without a session answers 401", async (path) => {

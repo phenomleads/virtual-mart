@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 330" role="img" aria-labelledby="t d">
+  <title id="t">Allowing the microphone in the browser permission prompt</title>
+  <desc id="d">Illustration. Step 1: choose Check again. Step 2: in the browser prompt below the address bar, choose Allow while visiting the site.</desc>
+  <rect width="640" height="330" fill="#f2f2f2"/>
+  <rect x="20" y="20" width="600" height="290" rx="10" fill="#ffffff" stroke="#6b6b6b" stroke-width="2"/>
+  <rect x="20" y="20" width="600" height="54" rx="10" fill="#f2f2f2"/>
+  <rect x="90" y="30" width="510" height="34" rx="17" fill="#ffffff" stroke="#6b6b6b" stroke-width="2"/>
+  <text x="120" y="52" font-family="system-ui,sans-serif" font-size="15" fill="#1a1a1a">virtual-mart.phenomleads.workers.dev</text>
+  <rect x="90" y="76" width="380" height="190" rx="10" fill="#ffffff" stroke="#6b6b6b" stroke-width="2"/>
+  <text x="112" y="108" font-family="system-ui,sans-serif" font-size="16" font-weight="700" fill="#1a1a1a">Virtual Mart wants to use your microphone</text>
+  <rect x="112" y="128" width="336" height="40" rx="8" fill="#0050b3"/>
+  <text x="280" y="153" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#ffffff">Allow while visiting the site</text>
+  <rect x="112" y="180" width="336" height="36" rx="8" fill="#f2f2f2" stroke="#6b6b6b" stroke-width="2"/>
+  <text x="280" y="203" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" fill="#4a4a4a">Allow this time</text>
+  <circle cx="502" cy="148" r="14" fill="#0050b3"/>
+  <text x="502" y="153" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#ffffff">2</text>
+  <text x="524" y="145" font-family="system-ui,sans-serif" font-size="14" fill="#1a1a1a">Choose</text>
+  <text x="524" y="163" font-family="system-ui,sans-serif" font-size="14" font-weight="700" fill="#1a1a1a">Allow</text>
+</svg>

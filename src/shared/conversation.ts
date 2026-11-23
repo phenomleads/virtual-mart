@@ -82,6 +82,55 @@ export function isNewRequest(text: string): boolean {
   return /\b(?:do|does)\s+(?:you|they|the store)\s+(?:have|sell|carry|stock)\b|\bhave you got\b|\b(?:looking|searching)\s+for\b|\bshow me\b|\bsearch for\b|\bfind me\b|\bwhat else\b|\bwhere (?:is|are)\b|\bhow much (?:is|are|does)\b|\b(?:any|your)\s+(?:coupons?|deals?|specials?)\b/i.test(text);
 }
 
+const THEME_TALK_RE = /\b(light|dark)\s+(?:mode|theme)\b/i;
+
+/** Recognizes "switch to light mode" / "switch to dark mode" and variants in code (Requirement 10.4). */
+export function themeTalk(text: string): "light" | "dark" | null {
+  const m = THEME_TALK_RE.exec(text);
+  if (!m || !m[1]) return null;
+  return m[1].toLowerCase() === "light" ? "light" : "dark";
+}
+
+const BARE_YES_RE = /^(?:yes|yeah|yep|yup|sure|okay|ok|yes\s+please|yeah\s+please|sure\s+thing|sure\s+please|okay\s+please|ok\s+please)$/i;
+
+/** True when the whole utterance is a bare yes phrase with no product or number words (Requirement 17). */
+export function isBareYes(text: string): boolean {
+  const cleaned = text.trim().replace(/^[.,!?;:'"\s]+|[.,!?;:'"\s]+$/g, "").replace(/\s+/g, " ");
+  return BARE_YES_RE.test(cleaned);
+}
+
+/**
+ * Pure follow-up for a bare "yes" when nothing is pending (Requirement 17.1-17.4, Property 4):
+ * - 0 recent products -> null (fall through to normal handling, cart unchanged)
+ * - 1 recent product  -> pending cart_change (add quantity 1), cart unchanged
+ * - >=2 recent products -> pending choice of first 3, cart unchanged
+ */
+export function resolveBareYes(
+  state: ShopperState,
+  recentProductIds: readonly string[],
+  catalog: Catalog,
+): Transition | null {
+  if (state.pending !== null) return null;
+  const validIds = recentProductIds.filter((id) => catalog.has(id));
+  if (validIds.length === 0) return null;
+  const allergies = state.allergies ?? [];
+  if (validIds.length === 1 && validIds[0]) {
+    const next: Pending = {
+      kind: "cart_change",
+      change: { action: "add", productId: validIds[0], quantity: 1 },
+      unclear: 0,
+    };
+    return { state: { ...state, pending: next }, reply: questionFor(next, catalog, allergies) };
+  }
+  const next: Pending = {
+    kind: "choice",
+    productIds: validIds.slice(0, 3),
+    quantity: 1,
+    unclear: 0,
+  };
+  return { state: { ...state, pending: next }, reply: questionFor(next, catalog, allergies) };
+}
+
 const MENTIONS_ALLERGY = /\ballerg(?:y|ies|ic)\b|\bintoleran(?:t|ce)\b/i;
 const ASKS_FOR_LIST = /\b(?:what|which)\b[^?]*\b(?:my|i)\b[^?]*\ballerg|\b(?:what|which)\s+(?:food\s+)?allergies\s+(?:do|have|did)\b|\b(?:read|tell me|list|remind me of|say)\b[^?]*\bmy\s+(?:food\s+)?allerg|\bmy\s+(?:saved\s+)?allergies\s*\?/i;
 const CHANGES_LIST =

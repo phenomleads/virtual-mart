@@ -1,9 +1,17 @@
 // Typed calls to the Worker API.
 import type { Allergen, Product } from "../shared/catalog";
 import type { OrderView } from "../shared/orders";
-import type { MyRoom, RoomDetail, RoomKey, RoomView } from "../shared/rooms";
+import type { AnyRoomId, MyRoom, PrivateRoomId, RoomDetail, RoomOverviewItem } from "../shared/rooms";
 
-type Fail = { ok: false; message: string; reason?: string; reopensAt?: number | null };
+export type PrivateRoomField = "name" | "areaCode" | "invitees" | "existing" | null;
+type Fail = {
+  ok: false;
+  message: string;
+  reason?: string;
+  reopensAt?: number | null;
+  field?: PrivateRoomField;
+  existingRoomId?: PrivateRoomId;
+};
 
 async function call<T>(path: string, init?: RequestInit): Promise<({ ok: true } & T) | Fail> {
   try {
@@ -17,17 +25,27 @@ async function call<T>(path: string, init?: RequestInit): Promise<({ ok: true } 
 
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 
+const hasSignedInCookie = (): boolean => {
+  if (typeof document === "undefined") return true;
+  return /(?:^|;\s*)vm_signed_in=1(?:;|$)/.test(document.cookie);
+};
+
 export const api = {
   login: (username: string, password: string) => call<{ username: string }>("/api/login", post({ username, password })),
   logout: () => call<object>("/api/logout", { method: "POST" }),
-  session: () => call<{ username: string }>("/api/session"),
+  session: (): Promise<({ ok: true } & { username: string }) | Fail> =>
+    hasSignedInCookie() ? call<{ username: string }>("/api/session") : Promise.resolve({ ok: false, message: "Please sign in." }),
   catalog: () => call<{ products: Product[] }>("/api/catalog"),
   storeAdmit: () => call<object>("/api/store/admit"),
-  // Neighborhood rooms (Addendum A) and the voice chat of the shopper's room.
-  rooms: () => call<{ rooms: RoomView[]; mine: MyRoom | null }>("/api/rooms"),
+  // Neighborhood rooms (Addendum A), Private rooms (Phase 3 F1), and the voice chat of the shopper's room.
+  rooms: () => call<{ rooms: RoomOverviewItem[]; mine: MyRoom | null }>("/api/rooms"),
   myRoom: () => call<{ detail: RoomDetail | null }>("/api/rooms/mine"),
-  enterRoom: (room: RoomKey) => call<{ room: MyRoom }>("/api/rooms/enter", post({ room })),
+  enterRoom: (room: AnyRoomId) => call<{ room: MyRoom }>("/api/rooms/enter", post({ room })),
   leaveRoom: () => call<object>("/api/rooms/leave", { method: "POST" }),
+  createPrivateRoom: (input: { name: string; areaCode: string; invitees: string[] }) =>
+    call<{ room: MyRoom }>("/api/rooms/private", post(input)),
+  allowInPrivateRoom: (roomId: PrivateRoomId, username: string) =>
+    call<{ username: string }>("/api/rooms/private/allow", post({ roomId, username })),
   roomToken: () => call<{ token: string; room: MyRoom }>("/api/room/token", { method: "POST" }),
   roomLeave: () => call<object>("/api/room/leave", { method: "POST" }),
   // Dashboard (D92).

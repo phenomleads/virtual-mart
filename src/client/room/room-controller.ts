@@ -15,6 +15,7 @@ import { defineCustomElements } from "@cloudflare/realtimekit-ui/loader";
 import type { MyRoom, RoomLine } from "../../shared/rooms";
 import { TimerRegistry } from "../../shared/timers";
 import { api } from "../api";
+import { CHOSEN_MIC_MISSING_TEXT, chooseMic, chosenMic } from "../audio/mic-device";
 import { MicQueue } from "./mic-queue";
 
 export const ROOM_IDLE_MS = 10 * 60 * 1000;
@@ -43,6 +44,8 @@ let audioElementsDefined = false;
 const sameLine = (who: string, text: string) => `${who}\n${text}`;
 
 export class RoomController {
+  /** RealtimeKit Self exposes getAudioDevices() and setDevice(device) (index.d.ts:3635-3639). */
+  readonly canChooseMic = true;
   #snap: RoomSnapshot = { status: "out", talking: false, people: [], log: [] };
   readonly #listeners = new Set<() => void>();
   readonly #timers = new TimerRegistry();
@@ -106,7 +109,35 @@ export class RoomController {
       this.#wire(m);
       this.#mountAudio(m);
       this.#mic = new MicQueue(
-        { isOn: () => m.self.audioEnabled, enable: () => m.self.enableAudio(), disable: () => m.self.disableAudio() },
+        {
+          isOn: () => m.self.audioEnabled,
+          enable: async () => {
+            const id = chosenMic();
+            try {
+              const devices = await m.self.getAudioDevices();
+              if (id) {
+                const found = devices.find((d) => d.deviceId === id);
+                if (found) await m.self.setDevice(found);
+                else {
+                  chooseMic(null);
+                  const fallback = devices.find((d) => d.deviceId === "default") ?? devices[0];
+                  if (fallback) await m.self.setDevice(fallback);
+                  this.#events.onProblem(CHOSEN_MIC_MISSING_TEXT);
+                }
+              } else {
+                const defaultDev = devices.find((d) => d.deviceId === "default") ?? devices[0];
+                if (defaultDev) await m.self.setDevice(defaultDev);
+              }
+            } catch {
+              if (id) {
+                chooseMic(null);
+                this.#events.onProblem(CHOSEN_MIC_MISSING_TEXT);
+              }
+            }
+            await m.self.enableAudio();
+          },
+          disable: () => m.self.disableAudio(),
+        },
         () => this.#holding,
         (err) => this.#events.onProblem(`The block party microphone had a problem: ${String(err)}. Hold J to try again.`),
       );

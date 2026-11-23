@@ -4,13 +4,13 @@ import { ALLERGENS } from "../../src/shared/catalog";
 import { loadProducts } from "../../src/server/catalog-repo";
 import { LOCK_WINDOW_MS, MAX_FAILED_LOGINS, MAX_USERNAMES } from "../../src/server/registry";
 
-describe("catalog in D1 (Requirement 9.1)", () => {
-  it("has 10 valid products with Health Canada allergen names, card fields and coupons (phase 2 task 3.2)", async () => {
+describe("catalog in D1 (Requirement 9.1, Phase 3 Requirement 11)", () => {
+  it("has 30 valid products with Health Canada allergen names, card fields and 12 coupons", async () => {
     const products = await loadProducts(env.DB, "2026-11-07");
-    expect(products).toHaveLength(10);
+    expect(products).toHaveLength(30);
     for (const p of products) for (const a of p.allergens) expect(ALLERGENS).toContain(a);
     for (const p of products) expect(p.shortName && p.category && p.sizeText && p.image).toBeTruthy();
-    expect(products.filter((p) => p.couponCents > 0)).toHaveLength(6);
+    expect(products.filter((p) => p.couponCents > 0)).toHaveLength(12);
     const expired = await loadProducts(env.DB, "2027-04-01");
     expect(expired.filter((p) => p.couponCents > 0)).toHaveLength(0);
     for (const p of products) expect(Number.isInteger(p.priceCents) && p.priceCents > 0).toBe(true);

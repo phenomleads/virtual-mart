@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Builds migrations/0002_cnf_nutrition.sql from the Canadian Nutrient File 2015 CSV files.
+"""Builds migrations/0002_cnf_nutrition.sql from the Canadian Nutrient File 2015 CSV files,
+and records the 20 Phase 3 CNF FoodID mappings used by migrations/0005_catalog_expand.sql.
 
 Source: Health Canada, Canadian Nutrient File 2015, Open Government Licence - Canada
 (open.canada.ca dataset 089885f9-ed53-44e6-854a-14d21a1ec2e0, file cnf-fcen-csv.zip).
@@ -11,7 +12,7 @@ import sys
 
 folder = sys.argv[1]
 
-# Catalog product -> CNF FoodID. Choices recorded in .kiro/evidence (CNF has no separate cherry tomato
+# Phase 1/2 catalog product -> CNF FoodID. Choices recorded in .kiro/evidence (CNF has no separate cherry tomato
 # entry and no oat beverage; the oat beverage was replaced by a rice beverage that CNF lists).
 FOODS = {
     "tomato-roma": 2460,  # Tomato, red, ripe, raw, year round average
@@ -25,8 +26,35 @@ FOODS = {
     "tofu-firm": 3404,  # Tofu, regular, firm or extra firm, raw
     "rice-beverage": 4780,  # Plant-based beverage, rice, enriched
 }
+
+# Phase 3 catalog expansion (20 new products across all 9 categories and all 12 Health Canada priority allergens)
+PHASE3_FOODS = {
+    "banana-bunch": 1704,  # Banana, raw
+    "apple-gala": 1696,  # Apple, raw, with skin
+    "carrots-bag": 2380,  # Carrot, raw
+    "spinach-baby": 2213,  # Spinach, raw
+    "sour-cream": 139,  # Cream, sour, cultured, 14% M.F
+    "yogurt-plain": 502157,  # Yogourt, plain, fat free (0-0.5% MF)
+    "soy-drink": 5241,  # Plant-based beverage, soy, original and vanilla, unenriched
+    "bagels-plain": 3671,  # Bagel, plain (with onion, poppy seed and/or sesame seed)
+    "muffins-blueberry": 3916,  # Muffin, blueberry, commercial
+    "salmon-sockeye-canned": 3223,  # Fish, salmon, sockeye (red), canned, drained solids, salted
+    "chicken-breast": 841,  # Chicken, broiler, breast, skinless, boneless, meat, raw
+    "shrimp-frozen": 3211,  # Crustaceans, shrimp, mixed species, raw
+    "peas-frozen": 2151,  # Peas, green, frozen, unprepared
+    "blueberries-frozen": 1706,  # Blueberry, frozen, unsweetened
+    "tahini-sesame": 2593,  # Seeds, sesame butter, tahini, roasted and toasted kernels
+    "mustard-dijon": 192,  # Spices, mustard seed, yellow
+    "pasta-fresh": 4502,  # Pasta, fresh-refrigerated, plain, as purchased
+    "apricots-dried": 1507,  # Apricot, dried, sulphured, uncooked
+    "crackers-soda": 3872,  # Cracker, saltine (also oyster, soda, soup)
+    "walnuts-shelled": 2590,  # Nuts, walnuts, English or Persian, dried
+}
+
 # CNF NutrientID -> our column
 NUTRIENTS = {208: "energy_kcal", 203: "protein_g", 204: "fat_g", 205: "carbohydrate_g", 269: "sugars_g", 291: "fibre_g", 307: "sodium_mg"}
+
+ALL_FOODS = {**FOODS, **PHASE3_FOODS}
 
 names = {}
 with open(f"{folder}/FOOD NAME.csv", encoding="latin-1", newline="") as f:
@@ -37,7 +65,7 @@ values = {}
 with open(f"{folder}/NUTRIENT AMOUNT.csv", encoding="latin-1", newline="") as f:
     for row in csv.DictReader(f):
         food, nutrient = int(row["FoodID"]), int(row["NutrientID"])
-        if food in FOODS.values() and nutrient in NUTRIENTS:
+        if food in ALL_FOODS.values() and nutrient in NUTRIENTS:
             values[(food, nutrient)] = float(row["NutrientValue"])
 
 out = [
@@ -62,5 +90,7 @@ for product, food in FOODS.items():
 with open("migrations/0002_cnf_nutrition.sql", "w") as f:
     f.write("\n".join(out) + "\n")
 print("wrote migrations/0002_cnf_nutrition.sql")
-for product, food in FOODS.items():
+for product, food in ALL_FOODS.items():
+    if food not in names:
+        sys.exit(f"CNF FoodID {food} not found")
     print(f"  {product:22} CNF {food:6} {names[food][:60]}  kcal={values.get((food, 208))} sugar={values.get((food, 269))} sodium={values.get((food, 307))}")

@@ -1,11 +1,17 @@
 // Setup_Page view. The logic lives in SetupFlow. Every action is a button the shopper chooses; focus
-// moves to the button that matters next, and each button is described by the step's title and text.
+// starts on h1 on first mount (Requirement 20.1) and moves to the button that matters next after the first
+// step change (Requirement 20.2).
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
+import { MIC_BUSY_HINT } from "../audio/mic-device";
 import { SetupFlow, type CheckState, type HearPhase, type SetupStep } from "../setup/setup-flow";
+import { StatusAnnouncer } from "../status/StatusAnnouncer";
+import { ThemeToggle } from "../ThemeToggle";
+import { usePageHeading } from "../use-page-heading";
 
 export const Route = createFileRoute("/setup")({
+  validateSearch: (s: Record<string, unknown>): { reason?: "mic-lost" } => (s.reason === "mic-lost" ? { reason: "mic-lost" } : {}),
   beforeLoad: async () => {
     if (!(await api.session()).ok) throw redirect({ to: "/login" });
   },
@@ -28,22 +34,29 @@ const PHASE_TEXT: Record<HearPhase, string> = {
 };
 
 function SetupPage() {
+  const { reason } = Route.useSearch();
   const [flow] = useState(() => new SetupFlow());
   useEffect(() => {
-    void flow.begin();
+    void flow.begin(reason);
     return () => flow.dispose();
-  }, [flow]);
-  return <SetupView flow={flow} />;
+  }, [flow, reason]);
+  return <SetupView flow={flow} reason={reason} />;
 }
 
-function SetupView({ flow }: { flow: SetupFlow }) {
+function SetupView({ flow, reason }: { flow: SetupFlow; reason?: "mic-lost" | undefined }) {
   const snap = useSyncExternalStore(flow.subscribe, flow.getSnapshot);
   const navigate = useNavigate();
+  const heading = usePageHeading("Microphone check - Virtual Mart");
   const primary = useRef<HTMLButtonElement>(null);
 
   const { step, hearPhase, played } = snap;
-  // Focus the next button: after a full playback that is "I heard my voice", before it "Play my recording".
+  const prev = useRef({ step, hearPhase, played });
+  // On first mount (including React StrictMode double-mount), usePageHeading focuses h1 (Requirement 20.1);
+  // after an actual step/phase change, focus moves to the next primary button (Requirement 20.2).
   useEffect(() => {
+    const p = prev.current;
+    if (p.step === step && p.hearPhase === hearPhase && p.played === played) return;
+    prev.current = { step, hearPhase, played };
     const ready = played ? " (did you hear it?)" : "";
     document.title = `${TITLE[step]}${ready} - Virtual Mart`;
     if (hearPhase !== "playing") primary.current?.focus();
@@ -53,9 +66,22 @@ function SetupView({ flow }: { flow: SetupFlow }) {
     if (flow.confirmHeard()) void navigate({ to: "/" });
   };
 
+  const recordingNow = hearPhase === "recording";
+
   return (
     <>
-      <h1>Before you shop: check your microphone</h1>
+      <StatusAnnouncer announcer={flow.announcer} />
+      <header className="page-top">
+        <h1 ref={heading} tabIndex={-1}>
+          Before you shop: check your microphone
+        </h1>
+        <ThemeToggle announcer={flow.announcer} />
+      </header>
+      {reason === "mic-lost" && snap.step === "mic" && (
+        <p className="problem">
+          <strong>Microphone permission changed:</strong> Your microphone permission was turned off while you were in the store. Turn it back on and check your microphone to return to shopping.
+        </p>
+      )}
       <p className="hint">This takes about 30 seconds. Every step is also read out loud.</p>
       <ol className="checks" aria-label="Setup checks">
         {(["mic", "hear"] as const).map((k) => (
@@ -65,6 +91,23 @@ function SetupView({ flow }: { flow: SetupFlow }) {
           </li>
         ))}
       </ol>
+      <div className="mic-picker">
+        <label htmlFor="mic-select">Microphone</label>
+        <select
+          id="mic-select"
+          value={snap.selectedMic ?? ""}
+          disabled={recordingNow}
+          onChange={(e) => flow.selectMic(e.target.value || null)}
+        >
+          <option value="">Default microphone</option>
+          {snap.mics.map((m) => (
+            <option key={m.deviceId} value={m.deviceId}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+        {recordingNow && <p className="hint">{MIC_BUSY_HINT}</p>}
+      </div>
       <section aria-labelledby="step-title">
         <h2 id="step-title">{TITLE[step]}</h2>
         <p id="step-text">{TEXT[step]}</p>
@@ -115,6 +158,12 @@ function SetupView({ flow }: { flow: SetupFlow }) {
             ))}
           </ol>
           {snap.fix.drawing && <img src={snap.fix.drawing} alt={`Drawing: ${snap.fix.steps.join(" ")}`} />}
+          {snap.fix.detail && (
+            <details className="tech-details">
+              <summary>Technical details</summary>
+              <code>{snap.fix.detail}</code>
+            </details>
+          )}
           {step === "mic" && <p className="hint">This page checks again by itself every few seconds, so you can come straight back.</p>}
         </section>
       )}

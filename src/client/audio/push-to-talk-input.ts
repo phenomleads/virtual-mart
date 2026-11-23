@@ -3,6 +3,7 @@
 // call is open: the real microphone while `talking`, digital silence otherwise. It reports level 0 while
 // not talking, so room noise never triggers the SDK's speech or interrupt detection.
 import type { VoiceAudioInput } from "agents/voice/client";
+import { CHOSEN_MIC_MISSING_TEXT, chooseMic, chosenMic } from "./mic-device";
 import workletUrl from "./ptt-capture.worklet.ts?worker&url";
 
 function toPcm16(samples: Float32Array, silent: boolean): ArrayBuffer {
@@ -19,6 +20,7 @@ function toPcm16(samples: Float32Array, silent: boolean): ArrayBuffer {
 export class PushToTalkInput implements VoiceAudioInput {
   onAudioLevel: ((rms: number) => void) | null = null;
   onAudioData: ((pcm: ArrayBuffer) => void) | null = null;
+  onFallbackNotice: ((message: string) => void) | null = null;
   /** True only while the shopper holds F, after the spoken cue has finished. */
   talking = false;
   #ctx: AudioContext | null = null;
@@ -26,7 +28,27 @@ export class PushToTalkInput implements VoiceAudioInput {
   #node: AudioWorkletNode | null = null;
 
   async start(): Promise<void> {
-    this.#stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const baseAudio: MediaTrackConstraints = {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    };
+    const deviceId = chosenMic();
+    try {
+      this.#stream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId ? { ...baseAudio, deviceId: { exact: deviceId } } : baseAudio,
+      });
+    } catch (e) {
+      const err = e instanceof DOMException ? e : new DOMException(String(e));
+      if (deviceId && (err.name === "OverconstrainedError" || err.name === "NotFoundError")) {
+        chooseMic(null);
+        this.onFallbackNotice?.(CHOSEN_MIC_MISSING_TEXT);
+        this.#stream = await navigator.mediaDevices.getUserMedia({ audio: baseAudio });
+      } else {
+        throw e;
+      }
+    }
     this.#ctx = new AudioContext();
     await this.#ctx.audioWorklet.addModule(workletUrl);
     this.#node = new AudioWorkletNode(this.#ctx, "ptt-capture");

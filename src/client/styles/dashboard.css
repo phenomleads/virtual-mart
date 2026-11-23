@@ -28,6 +28,11 @@
 .dash-msg {
   min-width: 0;
 }
+.dash-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 .stage .new-order-btn {
   font-size: 30px;
   font-weight: 800;
@@ -38,7 +43,7 @@
   color: var(--d-on-gold);
 }
 
-/* Rooms: a 2 x 2 grid of cards */
+/* Rooms: a 2-column grid of cards; rows size to max-content so cards never overlap, scrolling when needed */
 .room-grid {
   list-style: none;
   margin: 0;
@@ -47,8 +52,94 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
+  grid-auto-rows: max-content;
   gap: 12px;
+  align-content: start;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.radius-map {
+  width: 112px;
+  height: 112px;
+  border: 2px solid var(--d-edge);
+  border-radius: 12px;
+  flex: none;
+}
+.private-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.private-meta {
+  font-size: 18px;
+  color: var(--d-muted);
+}
+.allow-form {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 4px;
+}
+.allow-form label {
+  flex: 1;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--d-text);
+}
+.stage .allow-form input {
+  min-width: 0;
+  width: 100%;
+  font-size: 18px;
+  padding: 6px 10px;
+  margin-top: 4px;
+  border: 2px solid var(--d-input-edge);
+  border-radius: 10px;
+  background: var(--d-input);
+  color: var(--d-text);
+}
+.stage .allow-form button {
+  font-size: 18px;
+  font-weight: 800;
+  padding: 8px 14px;
+}
+.private-create-box {
+  margin-top: 10px;
+}
+.private-form {
+  background: var(--d-card);
+  border: 2px solid var(--d-edge);
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.private-form .full-span {
+  grid-column: 1 / 3;
+}
+.private-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--d-text);
+}
+.stage .private-form input {
+  min-width: 0;
+  width: 100%;
+  font-size: 19px;
+  padding: 8px 10px;
+  border: 2px solid var(--d-input-edge);
+  border-radius: 10px;
+  background: var(--d-input);
+  color: var(--d-text);
+}
+.private-form-actions {
+  grid-column: 1 / 3;
+  display: flex;
+  gap: 10px;
 }
 .room-card {
   background: var(--d-card);
@@ -58,7 +149,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-height: 0;
 }
 .room-card.mine {
   border: 5px double var(--d-gold-edge);

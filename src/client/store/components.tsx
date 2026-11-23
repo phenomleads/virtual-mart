@@ -8,6 +8,7 @@ import { formatDollars } from "../../shared/money";
 import { torontoTime } from "../../shared/orders";
 import { HST_PERCENT, unitPriceCents } from "../../shared/pricing";
 import { minutesLeftText, ROOM_MAX_PEOPLE, type RoomDetail } from "../../shared/rooms";
+import { BLOCK_PARTY_DEFAULT_MIC_TEXT, MIC_BUSY_HINT } from "../audio/mic-device";
 import type { PttKey } from "../push-to-talk/ptt-machine";
 import type { RoomSnapshot } from "../room/room-controller";
 import { OPENING_MESSAGE, STAGE_TEXT, type Stage, type StoreSession, type StoreSnapshot, type Tab } from "./store-session";
@@ -72,6 +73,18 @@ export function TalkPanel({ snap, room, session }: { snap: StoreSnapshot; room: 
       <p className="hearing">
         {STAGE_TEXT[snap.stage]} {snap.interim && <em>Hearing: {snap.interim}</em>}
       </p>
+      {snap.stage === "recording" && (
+        <div className="mic-meter-row">
+          <label htmlFor="mic-level">
+            {snap.level > 0.15
+              ? "Microphone level: good"
+              : snap.level > 0.03
+                ? "Microphone level: low"
+                : "Microphone level: silent"}
+          </label>
+          <meter id="mic-level" min={0} max={100} value={Math.round(snap.level * 100)} />
+        </div>
+      )}
       {!snap.started ? (
         <div className="start-box">
           <button type="button" className="start-btn" onClick={() => void session.start()} disabled={!snap.connected}>
@@ -86,6 +99,34 @@ export function TalkPanel({ snap, room, session }: { snap: StoreSnapshot; room: 
           <p className="keys-hint">Or hold F (store assistant) or J (block party) on the keyboard.</p>
         </div>
       )}
+      {(() => {
+        const talkingNow =
+          snap.stage === "opening" ||
+          snap.stage === "recording" ||
+          snap.stage === "room-joining" ||
+          snap.stage === "room-talking" ||
+          snap.buttonTalk !== null;
+        return (
+          <div className="mic-select-row">
+            <label htmlFor="mic-select">Microphone</label>
+            <select
+              id="mic-select"
+              value={snap.selectedMic ?? ""}
+              disabled={talkingNow}
+              onChange={(e) => session.selectMic(e.target.value || null)}
+            >
+              <option value="">Default microphone</option>
+              {snap.mics.map((m) => (
+                <option key={m.deviceId} value={m.deviceId}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            {talkingNow && <p className="hearing">{MIC_BUSY_HINT}</p>}
+            {!session.room.canChooseMic && <p className="hearing">{BLOCK_PARTY_DEFAULT_MIC_TEXT}</p>}
+          </div>
+        );
+      })()}
     </section>
   );
 }
@@ -137,9 +178,29 @@ function AssistantTalk({ snap }: { snap: StoreSnapshot }) {
 }
 
 function RoomTalk({ room, detail, clock }: { room: RoomSnapshot; detail: RoomDetail | null; clock: number }) {
+  const linkFocused = useRef(false);
+  useEffect(() => {
+    if (detail && linkFocused.current && (!document.activeElement || document.activeElement === document.body)) {
+      linkFocused.current = false;
+      document.getElementById("talk-panel")?.focus();
+    }
+  }, [detail]);
+
   if (!detail)
     return (
       <div>
+        <a
+          href="/dashboard?focus=rooms"
+          className="go-dash-btn"
+          onFocus={() => {
+            linkFocused.current = true;
+          }}
+          onBlur={() => {
+            linkFocused.current = false;
+          }}
+        >
+          Go to dashboard to select or create a room<span aria-hidden="true"> →</span>
+        </a>
         <p className="hearing">
           You are not in a neighborhood room. Each room has its own block party, and neighbors in a room share one $10.00 delivery. Choose a room on your <Link to="/dashboard">dashboard</Link>.
         </p>

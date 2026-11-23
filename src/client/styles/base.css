@@ -58,7 +58,8 @@ button:disabled {
   cursor: not-allowed;
 }
 
-input {
+input,
+select {
   font: inherit;
   display: block;
   margin-top: 0.25rem;
@@ -66,6 +67,33 @@ input {
   border: 0.15rem solid var(--border);
   border-radius: 0.4rem;
   min-width: 18rem;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.page-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.tech-details {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 0.15rem solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface-alt);
+}
+.tech-details summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+.tech-details code {
+  display: block;
+  margin-top: 0.4rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .hint {

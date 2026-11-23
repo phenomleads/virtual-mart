@@ -1,7 +1,16 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { ALLERGENS, type Allergen } from "./catalog";
-import { questionFor, resolveAnswer, type Answer, type Pending, type ShopperState } from "./conversation";
+import {
+  isBareYes,
+  questionFor,
+  resolveAnswer,
+  resolveBareYes,
+  themeTalk,
+  type Answer,
+  type Pending,
+  type ShopperState,
+} from "./conversation";
 import { TEST_CATALOG, TEST_PRODUCTS } from "./test-catalog";
 
 const ids = TEST_PRODUCTS.map((p) => p.id);
@@ -119,5 +128,111 @@ describe("talk about the shopper's own allergies (user, 2026-11-09)", () => {
   it("compares allergy lists in any order", async () => {
     const { sameAllergies } = await import("./conversation");
     expect([sameAllergies(["milk", "eggs"], ["eggs", "milk"]), sameAllergies(["milk"], ["milk", "eggs"]), sameAllergies(null, []), sameAllergies(null, null)]).toEqual([true, false, false, true]);
+  });
+});
+
+describe('Feature: phase3-addons, Property 4: Bare "yes"', () => {
+  const arbYesCore = fc.constantFrom(
+    "yes",
+    "yeah",
+    "yep",
+    "yup",
+    "sure",
+    "okay",
+    "ok",
+    "yes please",
+    "yeah please",
+    "sure thing",
+    "okay please",
+  );
+  const arbPunct = fc.string({ unit: fc.constantFrom("", " ", ".", "!", ",", "?"), maxLength: 3 });
+  const arbBareYes = fc
+    .tuple(arbPunct, arbYesCore, fc.boolean(), arbPunct)
+    .map(([pre, core, upper, post]) => `${pre}${upper ? core.toUpperCase() : core}${post}`);
+
+  it("recognizes bare yes utterances, leaves the cart unchanged, and branches by 0, 1, or >=2 recent products", () => {
+    const arbRecent = fc.uniqueArray(fc.constantFrom(...ids), { minLength: 0, maxLength: 6 });
+    fc.assert(
+      fc.property(cartArb, allergensArb, arbRecent, arbBareYes, (cart, allergies, recentIds, utterance) => {
+        expect(isBareYes(utterance)).toBe(true);
+        const state: ShopperState = { cart, allergies, pending: null };
+        const t = resolveBareYes(state, recentIds, TEST_CATALOG);
+        const nextCart = t ? t.state.cart : state.cart;
+        const nextPending = t ? t.state.pending : null;
+        const expectedKind = recentIds.length === 0 ? null : recentIds.length === 1 ? "cart_change" : "choice";
+        const choiceLenOk =
+          nextPending?.kind !== "choice" || nextPending.productIds.length === Math.min(3, recentIds.length);
+        const addQtyOk =
+          nextPending?.kind !== "cart_change" ||
+          (nextPending.change.action === "add" &&
+            nextPending.change.quantity === 1 &&
+            nextPending.change.productId === recentIds[0]);
+        expect([nextCart, nextPending?.kind ?? null, choiceLenOk, addQtyOk]).toEqual([
+          cart,
+          expectedKind,
+          true,
+          true,
+        ]);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it("returns false for utterances containing product names or numbers", () => {
+    const arbNonBare = fc
+      .tuple(
+        fc.constantFrom("yes", "sure", "add", "show me"),
+        fc.constantFrom("milk", "tomatoes", "bread", "one", "2", "option 1"),
+      )
+      .map(([a, b]) => `${a} ${b}`);
+    fc.assert(
+      fc.property(arbNonBare, (utterance) => {
+        expect(isBareYes(utterance)).toBe(false);
+      }),
+      { numRuns: 150 },
+    );
+  });
+});
+
+describe("Feature: phase3-addons, Property 5: Theme phrases", () => {
+  const arbVerb = fc.constantFrom("switch to", "turn on", "use", "change to", "set", "go to", "");
+  const arbNoun = fc.constantFrom("mode", "theme");
+  const arbFiller = fc.constantFrom("", "please", "now", "for me", "can you", "hey assistant");
+  const arbPunct = fc.constantFrom("", ".", "!", "?");
+
+  it("maps any light or dark mode phrase with filler and punctuation to the matching theme", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom("light" as const, "dark" as const),
+        arbVerb,
+        arbNoun,
+        arbFiller,
+        arbFiller,
+        arbPunct,
+        fc.boolean(),
+        (target, verb, noun, pre, post, punct, upper) => {
+          const phrase = `${pre} ${verb} ${target} ${noun} ${post}${punct}`;
+          const input = upper ? phrase.toUpperCase() : phrase;
+          expect(themeTalk(input)).toBe(target);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it("returns null for arbitrary shopping requests", () => {
+    const arbShopping = fc
+      .tuple(
+        fc.constantFrom("do you have", "add two", "show me", "find", "how much is", "remove"),
+        fc.constantFrom("milk", "roma tomatoes", "cheddar cheese", "dark chocolate", "light cream", "granola", "eggs"),
+        arbPunct,
+      )
+      .map(([verb, item, punct]) => `${verb} ${item}${punct}`);
+    fc.assert(
+      fc.property(arbShopping, (utterance) => {
+        expect(themeTalk(utterance)).toBeNull();
+      }),
+      { numRuns: 200 },
+    );
   });
 });

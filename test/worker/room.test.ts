@@ -3,7 +3,7 @@
 import { env } from "cloudflare:workers";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { ROOM_HOUR_MS, ROOM_KEYS, ROOM_LAST_CALL_MS, ROOM_MAX_PEOPLE, roomEndsAt } from "../../src/shared/rooms";
+import { isInvitedOnlyRoom, ROOM_HOUR_MS, ROOM_KEYS, ROOM_LAST_CALL_MS, ROOM_MAX_PEOPLE, roomEndsAt } from "../../src/shared/rooms";
 
 let instance = 0;
 const registry = () => env.Registry.getByName(`room-test-${instance++}`);
@@ -42,7 +42,8 @@ describe("neighborhood rooms (Addendum A)", () => {
     const r = registry();
     await r.enterRoom("anna1234", "downtown", T0);
     expect(await r.leaveRoom("anna1234", T0 + 1)).toBe(true);
-    expect((await r.roomsOverview("anna1234", T0 + 2)).rooms.find((x) => x.key === "downtown")?.people).toBe(0);
+    const dt = (await r.roomsOverview("anna1234", T0 + 2)).rooms.find((x) => x.key === "downtown");
+    expect(dt && !isInvitedOnlyRoom(dt) ? dt.people : -1).toBe(0);
     await r.enterRoom("anna1234", "downtown", T0 + 3);
     expect(await r.checkoutInRoom("anna1234", "VM-AAAAAA", "2 × Roma Tomatoes", 698, T0 + 4)).toMatchObject({ ok: true, orders: 1, shareNowCents: 1000 });
     expect(await r.leaveRoom("anna1234", T0 + 5)).toBe(false);
@@ -96,7 +97,13 @@ describe("neighborhood rooms (Addendum A)", () => {
               if (res.ok) payers.set(res.room.hourId, (payers.get(res.room.hourId) ?? new Set()).add(who));
             }
             const { rooms } = await r.roomsOverview(who, now);
-            expect(rooms.every((v) => v.people <= ROOM_MAX_PEOPLE && (v.endsAt === null || v.endsAt - now <= ROOM_HOUR_MS))).toBe(true);
+            expect(
+              rooms.every(
+                (v) =>
+                  isInvitedOnlyRoom(v) ||
+                  (v.people <= ROOM_MAX_PEOPLE && (v.endsAt === null || v.endsAt - now <= ROOM_HOUR_MS)),
+              ),
+            ).toBe(true);
           }
           // The shoppers who checked out in one hour pay exactly $10.00 between them.
           for (const [id, names] of payers) {

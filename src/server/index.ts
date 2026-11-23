@@ -4,14 +4,29 @@ import { routeAgentRequest } from "agents";
 import { Hono } from "hono";
 import type { AppContext, AppEnv } from "./app-env";
 import { z } from "zod";
+import { AREA_CODE_REFUSAL, AREA_REGION_REFUSAL, normalizeAreaCode } from "../shared/area-code";
+import { lookupArea } from "../shared/area-lookup";
 import { normalizeUsername } from "../shared/username";
 import { loadProducts } from "./catalog-repo";
 import { passwordMatches } from "./password";
 import { ALLERGENS } from "../shared/catalog";
 import { torontoTime } from "../shared/orders";
-import { isRoomKey, ROOM_MAX_PEOPLE } from "../shared/rooms";
+import {
+  activePrivateRoomRefusal,
+  checkedOutRoomRefusal,
+  inviteOnlyRefusal,
+  isAnyRoomId,
+  isPrivateRoomId,
+  normalizeRoomName,
+  ROOM_INVITEES_REFUSAL,
+  ROOM_MAX_INVITEES,
+  ROOM_MAX_PEOPLE,
+  ROOM_MEETING_FAILED_REFUSAL,
+  ROOM_NAME_REFUSAL,
+} from "../shared/rooms";
 import { MAX_TABS_PER_USERNAME, MAX_TABS_TOTAL, MAX_USERNAMES } from "./registry";
 import { adminAuthorized } from "./admin";
+import { appConfig, createMeeting } from "./realtime";
 import { endSession, readSession, startSession } from "./session";
 
 export { Registry } from "./registry";
@@ -99,25 +114,155 @@ app.get("/api/session", (c) => c.json({ ok: true, username: c.get("username") })
 
 app.get("/api/catalog", async (c) => c.json({ ok: true, products: await loadProducts(c.env.DB) }));
 
-// ---- Neighborhood rooms (PRD01 D90, phase 2 requirements Addendum A) ---------------------------------
-const RoomBody = z.object({ room: z.string().max(20) });
+// ---- Neighborhood rooms (PRD01 D90, phase 2 Addendum A) and Private rooms (Phase 3 F1) ---------------
+const RoomBody = z.object({ room: z.string().max(80) });
+const PrivateRoomBody = z.object({
+  name: z.string(),
+  areaCode: z.string(),
+  invitees: z.array(z.string()).default([]),
+});
+const AllowPrivateBody = z.object({
+  roomId: z.string().min(1).max(80),
+  username: z.string().min(1).max(100),
+});
 const NO_ROOM = "Choose a room first to talk with your neighbors. Rooms are on your dashboard.";
 const ENTER_REFUSED = {
-  full: (room: string, at: string) => `${room} is full: ${ROOM_MAX_PEOPLE} neighbors are in it. It opens again at ${at}.`,
-  last_call: (room: string, at: string) => `${room} takes no new neighbors in the last 10 minutes of its hour. It opens again at ${at}.`,
-  checked_out: (room: string, at: string) => `You already placed an order in ${room}, so your place there is held until ${at}. You can enter another room after that.`,
+  full: (room: string, at: string, isPrivate: boolean) =>
+    `${room} is full: ${ROOM_MAX_PEOPLE} neighbors are in it. ${isPrivate ? `It ends at ${at}.` : `It opens again at ${at}.`}`,
+  last_call: (room: string, at: string, isPrivate: boolean) =>
+    `${room} takes no new neighbors in the last 10 minutes of its hour. ${isPrivate ? `It ends at ${at}.` : `It opens again at ${at}.`}`,
+  checked_out: (room: string, at: string) => checkedOutRoomRefusal(room, at),
 } as const;
 
 app.get("/api/rooms", async (c) => c.json({ ok: true, ...(await c.env.Registry.getByName("main").roomsOverview(c.get("username"), Date.now())) }));
 
 app.get("/api/rooms/mine", async (c) => c.json({ ok: true, detail: await c.env.Registry.getByName("main").roomDetail(c.get("username"), Date.now()) }));
 
+app.post("/api/rooms/private", async (c) => {
+  const body = PrivateRoomBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ ok: false, field: "name", message: ROOM_NAME_REFUSAL }, 400);
+
+  const nameCheck = normalizeRoomName(body.data.name);
+  if (!nameCheck.ok) return c.json({ ok: false, field: "name", message: nameCheck.message }, 400);
+
+  const codeCheck = normalizeAreaCode(body.data.areaCode);
+  if (!codeCheck.ok) return c.json({ ok: false, field: "areaCode", message: AREA_CODE_REFUSAL }, 400);
+
+  const center = lookupArea(codeCheck.lookupKey);
+  if (!center) return c.json({ ok: false, field: "areaCode", message: AREA_REGION_REFUSAL }, 400);
+
+  const rawInvitees = body.data.invitees.map((s) => s.trim()).filter((s) => s.length > 0);
+  if (rawInvitees.length > ROOM_MAX_INVITEES) {
+    return c.json({ ok: false, field: "invitees", message: ROOM_INVITEES_REFUSAL }, 400);
+  }
+  const invitees: string[] = [];
+  for (const raw of rawInvitees) {
+    const clean = normalizeUsername(raw);
+    if (!clean) {
+      return c.json({ ok: false, field: "invitees", message: LOGIN_ERRORS.bad_username }, 400);
+    }
+    invitees.push(clean);
+  }
+
+  const username = c.get("username");
+  const now = Date.now();
+  const registry = c.env.Registry.getByName("main");
+
+  const eligible = await registry.canCreatePrivateRoom(username, now);
+  if (!eligible.ok) {
+    if (eligible.reason === "already_open") {
+      return c.json(
+        {
+          ok: false,
+          field: "existing",
+          existingRoomId: eligible.existingRoomId,
+          message: activePrivateRoomRefusal(torontoTime(eligible.endsAt)),
+        },
+        409,
+      );
+    }
+    return c.json({ ok: false, field: null, message: checkedOutRoomRefusal(eligible.room, torontoTime(eligible.endsAt)) }, 409);
+  }
+
+  let meetingId = await registry.meetingFor(username);
+  if (!meetingId) {
+    try {
+      meetingId = await createMeeting(await appConfig(c.env), `Virtual Mart: ${username}`);
+      await registry.saveMeeting(username, meetingId, now);
+    } catch (err) {
+      console.error(JSON.stringify({ event: "private_room_meeting_failed", username, cause: String(err) }));
+      return c.json({ ok: false, field: null, message: ROOM_MEETING_FAILED_REFUSAL }, 503);
+    }
+  }
+
+  const created = await registry.createPrivateRoom(
+    username,
+    nameCheck.name,
+    { code: codeCheck.lookupKey, label: codeCheck.displayCode, lat: center.lat, lng: center.lon },
+    invitees,
+    meetingId,
+    now,
+  );
+  if (!created.ok) {
+    if (created.reason === "already_open") {
+      return c.json(
+        {
+          ok: false,
+          field: "existing",
+          existingRoomId: created.existingRoomId,
+          message: activePrivateRoomRefusal(torontoTime(created.endsAt)),
+        },
+        409,
+      );
+    }
+    return c.json({ ok: false, field: null, message: checkedOutRoomRefusal(created.room, torontoTime(created.endsAt)) }, 409);
+  }
+
+  await c.env.ShopperAgent.getByName(username).roomChanged(created.room.key);
+  return c.json({ ok: true, room: created.room });
+});
+
+app.post("/api/rooms/private/allow", async (c) => {
+  const body = AllowPrivateBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ ok: false, message: LOGIN_ERRORS.bad_username }, 400);
+  const res = await c.env.Registry.getByName("main").allowInPrivateRoom(
+    c.get("username"),
+    body.data.roomId,
+    body.data.username,
+    Date.now(),
+  );
+  if (!res.ok) {
+    const status = res.reason === "bad_username" ? 400 : res.reason === "not_creator" ? 403 : 404;
+    return c.json({ ok: false, message: res.message }, status);
+  }
+  return c.json({ ok: true, username: res.username });
+});
+
 app.post("/api/rooms/enter", async (c) => {
   const body = RoomBody.safeParse(await c.req.json().catch(() => null));
-  if (!body.success || !isRoomKey(body.data.room)) return c.json({ ok: false, message: "That room does not exist. Choose one of the four rooms." }, 400);
+  if (!body.success || !isAnyRoomId(body.data.room)) return c.json({ ok: false, message: "That room does not exist. Choose one of the rooms on your dashboard." }, 400);
   const username = c.get("username");
   const result = await c.env.Registry.getByName("main").enterRoom(username, body.data.room, Date.now());
-  if (!result.ok) return c.json({ ok: false, message: ENTER_REFUSED[result.reason](result.room, result.reopensAt ? torontoTime(result.reopensAt) : "the end of its hour"), reopensAt: result.reopensAt }, 409);
+  if (!result.ok) {
+    if (result.reason === "not_invited") {
+      return c.json({ ok: false, message: inviteOnlyRefusal(result.creator ?? "the creator"), reopensAt: null }, 403);
+    }
+    if (result.reason === "not_found") {
+      return c.json({ ok: false, message: "That room is closed or does not exist.", reopensAt: null }, 404);
+    }
+    return c.json(
+      {
+        ok: false,
+        message: ENTER_REFUSED[result.reason](
+          result.room,
+          result.reopensAt ? torontoTime(result.reopensAt) : "the end of its hour",
+          isPrivateRoomId(body.data.room),
+        ),
+        reopensAt: result.reopensAt,
+      },
+      409,
+    );
+  }
   await c.env.ShopperAgent.getByName(username).roomChanged(result.room.key); // leaves another room's voice chat
   return c.json({ ok: true, room: result.room });
 });
@@ -133,10 +278,19 @@ app.post("/api/rooms/leave", async (c) => {
 // room; the room's place limit (ROOM_MAX_PEOPLE) is the voice chat's size limit. Tokens are minted here only.
 app.post("/api/room/token", async (c) => {
   const username = c.get("username");
-  const { mine } = await c.env.Registry.getByName("main").roomsOverview(username, Date.now());
+  const registry = c.env.Registry.getByName("main");
+  const { mine } = await registry.roomsOverview(username, Date.now());
   if (!mine) return c.json({ ok: false, reason: "no_room", message: NO_ROOM }, 409);
+  let meetingId: string | undefined;
+  if (mine.privateRoom) {
+    const saved = await registry.meetingFor(mine.privateRoom.creator);
+    if (!saved) {
+      return c.json({ ok: false, message: "The block party is not available right now. Please try again in a minute." }, 503);
+    }
+    meetingId = saved;
+  }
   try {
-    const join = await c.env.ShopperAgent.getByName(username).joinRoom(mine.key, mine.endsAt);
+    const join = await c.env.ShopperAgent.getByName(username).joinRoom(mine.key, mine.endsAt, meetingId);
     if (!join.ok) {
       if (join.reason === "ended") return c.json({ ok: false, reason: "no_room", message: NO_ROOM }, 409);
       return c.json({ ok: false, message: "That's a lot of block party visits for one hour. Please take a break and try again later." }, 429);

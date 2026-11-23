@@ -12,12 +12,15 @@ import type { RoomDetail } from "../../shared/rooms";
 import { TimerRegistry } from "../../shared/timers";
 import { formatDollars } from "../../shared/money";
 import { api } from "../api";
+import { chooseMic, chosenMic, listMics, onMicsChanged, type MicOption } from "../audio/mic-device";
 import { PushToTalkInput } from "../audio/push-to-talk-input";
 import { MAX_HOLD_MS, MAX_ROOM_HOLD_MS, PushToTalkController } from "../push-to-talk/push-to-talk";
 import type { PttKey } from "../push-to-talk/ptt-machine";
+import { watchMicPermission } from "../setup/mic-check";
 import { say } from "../speech";
 import { RoomController } from "../room/room-controller";
 import { Announcer } from "../status/announcer";
+import { getTheme, setTheme, type Theme } from "../theme";
 
 // Browser caps (Requirement 13, D33, D47). The server has its own 150 s call cap.
 export const AFTER_RELEASE_MS = 15_000; // released, but no reply came back
@@ -93,9 +96,36 @@ export type StoreSnapshot = {
   placing: boolean;
   /** Back from Checkout: the cart panel moves focus to its Go to checkout button (or heading) once. */
   focusCart: boolean;
+  mics: MicOption[];
+  selectedMic: string | null;
 };
 
-const INITIAL: StoreSnapshot = { stage: "connecting", connected: false, started: false, cart: null, question: null, products: [], conversation: [], interim: "", level: 0, error: null, lastModel: null, tab: "assistant", buttonTalk: null, results: { kind: "all", title: "All products", products: [] }, allergies: [], couponCount: 0, screen: "store", myRoom: null, clock: 0, placed: null, placing: false, focusCart: false };
+const INITIAL: StoreSnapshot = {
+  stage: "connecting",
+  connected: false,
+  started: false,
+  cart: null,
+  question: null,
+  products: [],
+  conversation: [],
+  interim: "",
+  level: 0,
+  error: null,
+  lastModel: null,
+  tab: "assistant",
+  buttonTalk: null,
+  results: { kind: "all", title: "All products", products: [] },
+  allergies: [],
+  couponCount: 0,
+  screen: "store",
+  myRoom: null,
+  clock: 0,
+  placed: null,
+  placing: false,
+  focusCart: false,
+  mics: [],
+  selectedMic: chosenMic(),
+};
 const MAX_CONVERSATION_LINES = 40;
 
 export class StoreSession {
@@ -126,17 +156,27 @@ export class StoreSession {
   #catalog: Catalog | null = null;
   /** The click that came with a first key press or click (which only opened the store) is ignored. */
   #ignoreClicksUntil = 0;
+  #unwatchMics: (() => void) | null = null;
+  #unwatchPerm: (() => void) | null = null;
+  #pendingMicFallback: string | null = null;
 
   /** No side effects here (React may construct twice); open() connects and starts listening. */
   constructor(username: string, mode: "hold" | "flux", onMicLost: () => void) {
     this.#mode = mode;
     this.#onMicLost = onMicLost;
+    this.#input.onFallbackNotice = (m) => {
+      this.#pendingMicFallback = m;
+      this.#update({ selectedMic: chosenMic(), error: m });
+    };
     this.room = new RoomController(username, {
       onLeftByCap: (m) => {
         this.#problem(m);
         void this.refreshRoom();
       },
-      onProblem: (m) => this.#problem(m),
+      onProblem: (m) => {
+        this.#update({ selectedMic: chosenMic() });
+        this.#problem(m);
+      },
       onOwnLine: (text) => {
         if (this.#client.connected) this.#client.sendJSON({ type: "room_line", text });
       },
@@ -173,6 +213,17 @@ export class StoreSession {
     });
     document.addEventListener("visibilitychange", this.#onVisibility);
     window.addEventListener("pagehide", this.#onPageHide);
+    void this.#refreshMics();
+    this.#unwatchMics?.();
+    this.#unwatchMics = onMicsChanged(() => void this.#refreshMics());
+    this.#unwatchPerm?.();
+    this.#unwatchPerm = watchMicPermission((state) => {
+      if (!this.#open || state === "granted") return;
+      this.#endCall();
+      this.#roomHolding = false;
+      void this.room.leave();
+      this.#onMicLost();
+    });
     this.#connect();
     void this.#loadCatalog();
     void this.refreshRoom();
@@ -182,6 +233,10 @@ export class StoreSession {
   dispose(): void {
     if (!this.#open) return;
     this.#open = false;
+    this.#unwatchMics?.();
+    this.#unwatchMics = null;
+    this.#unwatchPerm?.();
+    this.#unwatchPerm = null;
     this.#endCall();
     this.#roomHolding = false;
     void this.room.leave(); // Requirement 14.4: leave the block party when the page closes
@@ -206,6 +261,26 @@ export class StoreSession {
       this.#update({ started: false });
       this.#setStage("press-start");
     }
+  }
+
+  selectMic(deviceId: string | null): void {
+    if (this.#holding || this.#roomHolding || this.#snap.buttonTalk !== null) return;
+    chooseMic(deviceId);
+    // Close any keep-warm call between turns so the next F hold opens the newly chosen microphone.
+    if (this.#inCall && this.#snap.stage === "ready") this.#endCall();
+    this.#update({ selectedMic: chosenMic() });
+  }
+
+  syncTheme(theme: Theme): void {
+    if (this.#client.connected) {
+      this.#client.sendJSON({ type: "ptt_mode", mode: this.#mode, theme });
+    }
+  }
+
+  async #refreshMics(): Promise<void> {
+    const mics = await listMics();
+    if (!this.#open) return;
+    this.#update({ mics, selectedMic: chosenMic() });
   }
 
   // ---- Phase 2: tabs, mic buttons, search, cart buttons -----------------------------------------
@@ -437,8 +512,14 @@ export class StoreSession {
     this.#timers.clear("after-reply");
     this.#update({ error: null, interim: "" });
     this.#setStage("opening");
+    this.#pendingMicFallback = null;
     // The cue hides the call startup; the microphone opens only after the cue has finished (D23).
     const [ok] = await Promise.all([this.#ensureCall(), say("store assistant enabled")]);
+    const fallback = this.#pendingMicFallback;
+    this.#pendingMicFallback = null;
+    if (fallback) {
+      await say(fallback);
+    }
     if (!ok || !this.#holding) {
       this.#afterHoldEnded();
       return;
@@ -652,7 +733,7 @@ export class StoreSession {
         this.#setStage(document.hidden ? "offline" : "connecting");
         return;
       }
-      c.sendJSON({ type: "ptt_mode", mode: this.#mode });
+      c.sendJSON({ type: "ptt_mode", mode: this.#mode, theme: getTheme() });
       this.#touch();
       void this.refreshRoom();
       this.#setStage(this.#snap.started ? "ready" : "press-start");
@@ -714,6 +795,10 @@ export class StoreSession {
       }
       case "vm_status":
         this.announcer.say(msg.text);
+        return;
+      case "vm_theme":
+        setTheme(msg.theme);
+        this.announcer.say(msg.theme === "light" ? "Light mode on" : "Dark mode on");
         return;
       case "vm_order":
         // The Checkout screen shows its own confirmation; a voice order is confirmed by the store assistant.

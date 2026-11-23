@@ -7,10 +7,11 @@ export const TEST_SITE_PASSWORD = "test-site-password";
 
 await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
 
-async function seed(name: "SITE_PASSWORD" | "SESSION_KEY", value: string): Promise<void> {
+async function seed(name: "SITE_PASSWORD" | "SESSION_KEY" | "RTK_API_TOKEN", value: string): Promise<void> {
   using admin = adminSecretsStore(env[name]);
   const existing = await admin.list();
   if (!existing.some((s) => s.name === `VM_${name}`)) await admin.create(value);
 }
 await seed("SITE_PASSWORD", TEST_SITE_PASSWORD);
 await seed("SESSION_KEY", "test-session-key-not-secret");
+await seed("RTK_API_TOKEN", "test-rtk-api-token");

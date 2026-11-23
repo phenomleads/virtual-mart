@@ -10,12 +10,27 @@ import { formatDollars } from "../shared/money";
 import { cartTotals, hstCents, unitPriceCents } from "../shared/pricing";
 import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, isOrderRequest, torontoDay, totalWithDelivery, MAX_ORDERS_KEPT, orderTotals, ORDER_RETENTION_MS, torontoTime, type DeliveryRequest, type Order, type OrderView, type Payment } from "../shared/orders";
 import { ALLERGENS, normalizeAllergens, type Allergen, type Catalog, type Product } from "../shared/catalog";
-import { ROOM_HOUR_MS, type RoomKey } from "../shared/rooms";
-import { ALLERGY_QUESTION, allergyTalk, cartStatusLine, isNewRequest, questionFor, resolveAnswer, sameAllergies, savedAllergiesLine, type Pending, type ShopperState } from "../shared/conversation";
+import { ROOM_HOUR_MS, type AnyRoomId } from "../shared/rooms";
+import {
+  ALLERGY_QUESTION,
+  allergyTalk,
+  cartStatusLine,
+  isBareYes,
+  isNewRequest,
+  questionFor,
+  resolveAnswer,
+  resolveBareYes,
+  sameAllergies,
+  savedAllergiesLine,
+  themeTalk,
+  type Pending,
+  type ShopperState,
+} from "../shared/conversation";
 import { ClientMessage, type CartView, type ServerMessage } from "../shared/protocol";
 import { rewriteForSpeech } from "../shared/speech-rewriter";
 import { TimerRegistry } from "../shared/timers";
 import { classifyAllergyChange, classifyAnswer } from "./assistant/classify";
+import { withInterim } from "./assistant/interim";
 import { CLASSIFY_TIMEOUT_MS, ModelsUnavailableError, TURN_TIMEOUT_MS, withFallback } from "./assistant/models";
 import { modelTurn, type History } from "./assistant/turn";
 import { loadCatalog } from "./catalog-repo";
@@ -42,14 +57,21 @@ const TOO_MANY = "That's a lot of questions for one hour. Please take a short br
  * belongs to one meeting, so the record id is kept per room. `meetingKey`: the room whose voice chat the
  * shopper last joined (where a cap kick goes). hourStart and joins: the hourly join limit.
  */
-export type RoomRecord = { participants: Partial<Record<RoomKey, string>>; meetingKey: RoomKey | null; hourStart: number; joins: number; capScheduleId: string | null };
-const EMPTY_ROOM: RoomRecord = { participants: {}, meetingKey: null, hourStart: 0, joins: 0, capScheduleId: null };
+export type RoomRecord = {
+  participants: Partial<Record<string, string>>;
+  meetingKey: AnyRoomId | null;
+  meetingId?: string | null;
+  hourStart: number;
+  joins: number;
+  capScheduleId: string | null;
+};
+const EMPTY_ROOM: RoomRecord = { participants: {}, meetingKey: null, meetingId: null, hourStart: 0, joins: 0, capScheduleId: null };
 export type ShopperRecord = ShopperState & { orders: Order[]; orderNoticeDay: string; lastSeenAt: number; lastActiveAt: number; idleCheckIds: string[]; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord; allergiesChanged: boolean };
 export const MAX_ROOM_JOINS_PER_HOUR = 60; // Requirement 1.6
 // Requirement 14.5 as changed by Addendum A item 20: the server ends a voice visit when the room's hour
 // ends (at most ROOM_HOUR_MS after a join), instead of after 20 minutes.
 const OTHER_TAB_MESSAGE = "Virtual Mart opened in another tab with your name, so this tab stopped. Use the other tab, or press any key to shop here instead.";
-type ConnState = { connectedAt: number; mode: "hold" | "flux" };
+type ConnState = { connectedAt: number; mode: "hold" | "flux"; theme?: "dark" | "light" };
 type Hold = { holding: boolean; parts: string[] };
 
 const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, orders: [], orderNoticeDay: "", lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: EMPTY_ROOM, allergiesChanged: false };
@@ -117,6 +139,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     // The voice mixin does not call onCallEnd when a socket closes mid-call, so the 150 s call cap is cleared
     // here too; otherwise a pending timer kept the object awake up to 150 s (cost-auditor, 2026-11-09).
     this.#timers.clear(`call:${connection.id}`);
+    this.#timers.clear(`interim:${connection.id}`);
     this.#endHold(connection.id);
     await this.#reportTabs(connection.id);
     if (![...this.getConnections()].some((c) => c.id !== connection.id)) await this.#cancelIdleChecks();
@@ -180,7 +203,11 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     const hold = this.#hold(connection.id);
     switch (msg.data.type) {
       case "ptt_mode":
-        connection.setState({ connectedAt: connection.state?.connectedAt ?? Date.now(), mode: msg.data.mode });
+        connection.setState({
+          connectedAt: connection.state?.connectedAt ?? Date.now(),
+          mode: msg.data.mode,
+          theme: msg.data.theme ?? connection.state?.theme ?? "dark",
+        });
         return;
       case "ptt_down":
         this.setState({ ...this.state, lastActiveAt: Date.now() });
@@ -225,6 +252,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
 
   override onCallEnd(connection: Connection): void {
     this.#timers.clear(`call:${connection.id}`);
+    this.#timers.clear(`interim:${connection.id}`);
     this.#endHold(connection.id);
   }
 
@@ -260,7 +288,18 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
       yield TOO_MANY;
       return;
     }
-    yield* this.#decide(text, history, catalog, signal);
+    yield* this.#decide(text, history, catalog, signal, connection as Connection<ConnState>);
+  }
+
+  async *#withInterim<T>(
+    connection: Connection | undefined,
+    turnState: { spoken: boolean },
+    signal: AbortSignal,
+    work: () => Promise<T>,
+  ): AsyncGenerator<string, T, void> {
+    const key = `interim:${connection?.id ?? "turn"}`;
+    // cost-cap: INTERIM_MS (3 s), one-shot; cleared in finally, onCallEnd and onClose
+    return yield* withInterim(this.#timers, key, work, turnState, signal);
   }
 
   // Decides the reply. Order: answer to a pending question (model reads it, code applies it) ->
@@ -281,9 +320,16 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     return `${which} on its way and will be delivered ${DELIVERY_TIME_TEXT}. `;
   }
 
-  async *#decide(text: string, turnHistory: History, catalog: Catalog, signal: AbortSignal): AsyncGenerator<string> {
+  async *#decide(
+    text: string,
+    turnHistory: History,
+    catalog: Catalog,
+    signal: AbortSignal,
+    connection?: Connection<ConnState>,
+  ): AsyncGenerator<string> {
     const notice = this.#onItsWayNotice();
     this.#turnNotice = notice; // shown at the start of this turn's reply text too (#finish)
+    const turnState = { spoken: Boolean(notice) };
     if (notice) yield notice;
     let history = turnHistory;
     let state = this.state;
@@ -297,8 +343,28 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
       this.setState({ ...this.state, allergiesChanged: false });
       history = [];
     }
+    const requestedTheme = themeTalk(text);
     const talk = allergyTalk(text);
     try {
+      // Voice theme switch (Phase 3 F2, Requirement 10.4, 10.5): handled in code with no model call.
+      if (requestedTheme !== null) {
+        const currentTheme = connection?.state?.theme ?? "dark";
+        if (currentTheme === requestedTheme) {
+          const already = requestedTheme === "light" ? "Light mode is already on" : "Dark mode is already on";
+          return yield this.#finish(text, state, already, "none (code)", []);
+        }
+        if (connection) {
+          connection.setState({
+            connectedAt: connection.state?.connectedAt ?? Date.now(),
+            mode: connection.state?.mode ?? "hold",
+            theme: requestedTheme,
+          });
+        }
+        this.#broadcast({ type: "vm_theme", theme: requestedTheme });
+        const switched = requestedTheme === "light" ? "Light mode on." : "Dark mode on.";
+        return yield this.#finish(text, state, switched, "none (code)", []);
+      }
+
       // A clear new request replaces a waiting cart question; the allergy question is asked again first,
       // without counting the request as an unclear answer. A change to the allergy list is a new request
       // too, unless the waiting question is about allergies (then it is the answer).
@@ -315,7 +381,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
       if (state.pending) {
         const pending = state.pending;
         const question = questionFor(pending, catalog, allergies);
-        const { value: answer, model } = await withFallback(this.env.AI, (m, s) => classifyAnswer(m, s, pending, question, text), { timeoutMs: CLASSIFY_TIMEOUT_MS, parent: signal });
+        const { value: answer, model } = yield* this.#withInterim(connection, turnState, signal, () =>
+          withFallback(this.env.AI, (m, s) => classifyAnswer(m, s, pending, question, text), { timeoutMs: CLASSIFY_TIMEOUT_MS, parent: signal }),
+        );
         const t = resolveAnswer(state, answer, catalog);
         if (t.effect === "place_order") {
           const request: DeliveryRequest = pending.kind === "place_order" && pending.room ? { kind: "room" } : { kind: "alone" };
@@ -335,7 +403,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
         return yield this.#finish(text, state, `${savedAllergiesLine(allergies)} I check every product against them. To change them, say for example: I'm allergic to milk, or use your dashboard.`, "none (code)", []);
       }
       if (talk === "change") {
-        const { value: list, model } = await withFallback(this.env.AI, (m, s) => classifyAllergyChange(m, s, allergies, text), { timeoutMs: CLASSIFY_TIMEOUT_MS, parent: signal });
+        const { value: list, model } = yield* this.#withInterim(connection, turnState, signal, () =>
+          withFallback(this.env.AI, (m, s) => classifyAllergyChange(m, s, allergies, text), { timeoutMs: CLASSIFY_TIMEOUT_MS, parent: signal }),
+        );
         if (list === null) {
           return yield this.#finish(text, { ...state, pending: { kind: "allergy_question", unclear: 0 } }, `${savedAllergiesLine(allergies)} Tell me your full list of food allergies now, or say none.`, model, []);
         }
@@ -352,6 +422,12 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
         return yield this.#finish(text, empty ? state : { ...state, pending: ask }, reply, "none (code)", []);
       }
       if (isCartQuestion(text)) return yield this.#finish(text, state, cartReadout(state, catalog), "none (code)", []);
+      if (isBareYes(text)) {
+        const bare = resolveBareYes(state, this.state.recentProductIds, catalog);
+        if (bare !== null) {
+          return yield this.#finish(text, bare.state, bare.reply, "none (code)", []);
+        }
+      }
       yield "Let me check. ";
       const recent = this.state.recentProductIds.flatMap((id) => catalog.get(id) ?? []);
       const { value: outcome, model } = await withFallback(this.env.AI, (m, s) => modelTurn(m, s, text, state, catalog, history, recent), { timeoutMs: TURN_TIMEOUT_MS, isEmpty: (o) => o.modelSilent, parent: signal });
@@ -394,19 +470,37 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
    * place in that room (Registry), so the room size is the Registry's place limit. `endsAt` is the end of
    * the room's hour: the server removes the shopper from the voice chat then, whatever the browser does.
    */
-  async joinRoom(key: RoomKey, endsAt: number): Promise<{ ok: true; token: string } | { ok: false; reason: "rate_limited" | "ended" }> {
+  async joinRoom(key: AnyRoomId, endsAt: number, meetingId?: string): Promise<{ ok: true; token: string } | { ok: false; reason: "rate_limited" | "ended" }> {
     const now = Date.now();
     if (endsAt <= now) return { ok: false, reason: "ended" };
     const room = now - this.state.room.hourStart >= HOUR_MS ? { ...this.state.room, hourStart: now, joins: 0 } : this.state.room;
     if (room.joins >= MAX_ROOM_JOINS_PER_HOUR) return { ok: false, reason: "rate_limited" };
     // Still in another room's voice chat (changed rooms on the dashboard): leave it first.
     if (room.meetingKey && room.meetingKey !== key) await this.endRoomVisit();
-    const { participantId, token } = await joinToken(await roomConfig(this.env, key), this.name, room.participants[key] ?? null);
+    // Key participants by meetingId for private rooms so a creator's reused meeting reuses one participant record
+    // and the participants map stays bounded (at most 4 fixed rooms + 15 creator meetings).
+    const participantKey = meetingId ?? key;
+    const { participantId, token } = await joinToken(
+      await roomConfig(this.env, key, meetingId),
+      this.name,
+      room.participants[participantKey] ?? null,
+    );
     const capId = this.state.room.capScheduleId;
     if (capId) await this.cancelSchedule(capId);
     // cost-cap: one-shot at the room's end, at most ROOM_HOUR_MS away (Math.min below); endRoomVisit never schedules again
     const cap = await this.schedule(new Date(Math.min(endsAt, now + ROOM_HOUR_MS)), "endRoomVisit");
-    this.setState({ ...this.state, lastActiveAt: now, room: { ...room, participants: { ...room.participants, [key]: participantId }, meetingKey: key, joins: room.joins + 1, capScheduleId: cap.id } });
+    this.setState({
+      ...this.state,
+      lastActiveAt: now,
+      room: {
+        ...room,
+        participants: { ...room.participants, [participantKey]: participantId },
+        meetingKey: key,
+        meetingId: meetingId ?? null,
+        joins: room.joins + 1,
+        capScheduleId: cap.id,
+      },
+    });
     return { ok: true, token };
   }
 
@@ -419,7 +513,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   }
 
   /** The shopper left their room or moved to another one on the dashboard: end any voice visit now. */
-  async roomChanged(key: RoomKey | null): Promise<void> {
+  async roomChanged(key: AnyRoomId | null): Promise<void> {
     const current = this.state.room.meetingKey;
     if (current && current !== key) await this.endRoomVisit();
   }
@@ -461,13 +555,15 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
    */
   async endRoomVisit(): Promise<void> {
     const key = this.state.room.meetingKey;
+    const meetingId = this.state.room.meetingId;
     const capId = this.state.room.capScheduleId;
-    this.setState({ ...this.state, room: { ...this.state.room, meetingKey: null, capScheduleId: null } });
+    this.setState({ ...this.state, room: { ...this.state.room, meetingKey: null, meetingId: null, capScheduleId: null } });
     if (capId) await this.cancelSchedule(capId); // no-op when this call is that alarm
-    const id = key ? this.state.room.participants[key] : undefined;
+    const participantKey = meetingId ?? key;
+    const id = participantKey ? (this.state.room.participants[participantKey] ?? (key ? this.state.room.participants[key] : undefined)) : undefined;
     if (!key || !id) return;
     try {
-      const removed = await kick(await roomConfig(this.env, key), id);
+      const removed = await kick(await roomConfig(this.env, key, meetingId ?? undefined), id);
       console.info(JSON.stringify({ event: "room_cap_kick", room: key, removed }));
     } catch (err) {
       // Logged, not thrown: a thrown alarm would be retried. The next join schedules a new cap anyway.

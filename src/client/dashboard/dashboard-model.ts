@@ -1,12 +1,20 @@
-// DashboardModel: data and timers for the dashboard page (D92, Addendum A items 2, 4, 17, 18). React reads
-// a snapshot (useSyncExternalStore). Two one-shot timers, both capped by a room's end (at most 1 hour):
-// the minute clock while any room has a clock, and the reopen notice for a room that is full or in last
-// call. No server timer: the reopen time is known when the rooms are read.
+// DashboardModel: data and timers for the dashboard page (D92, Addendum A items 2, 4, 17, 18; Phase 3 F1).
+// React reads a snapshot (useSyncExternalStore). Two one-shot timers, both capped by a room's end (at most
+// 1 hour): the minute clock while any room has a clock, and the reopen notice for a room that is full or in
+// last call. No server timer: the reopen time is known when the rooms are read.
 import type { Allergen } from "../../shared/catalog";
 import type { OrderView } from "../../shared/orders";
-import { ROOM_HOUR_MS, type MyRoom, type RoomKey, type RoomView } from "../../shared/rooms";
+import {
+  isInvitedOnlyRoom,
+  ROOM_HOUR_MS,
+  type AnyRoomId,
+  type MyRoom,
+  type PrivateRoomId,
+  type RoomOverviewItem,
+  type RoomView,
+} from "../../shared/rooms";
 import { TimerRegistry } from "../../shared/timers";
-import { api } from "../api";
+import { api, type PrivateRoomField } from "../api";
 import { say } from "../speech";
 import { Announcer } from "../status/announcer";
 
@@ -16,7 +24,7 @@ const MAX_AUTO_RELOADS = 4;
 
 export type DashboardSnapshot = {
   loaded: boolean;
-  rooms: RoomView[];
+  rooms: RoomOverviewItem[];
   mine: MyRoom | null;
   orders: OrderView[];
   allergies: Allergen[] | null;
@@ -24,13 +32,25 @@ export type DashboardSnapshot = {
   clock: number;
   busy: boolean;
   problem: string | null;
+  problemField: PrivateRoomField;
   /** The last thing that went well ("Allergies saved."), shown next to the control. */
   note: string | null;
 };
 
 export class DashboardModel {
   readonly announcer = new Announcer();
-  #snap: DashboardSnapshot = { loaded: false, rooms: [], mine: null, orders: [], allergies: null, clock: 0, busy: false, problem: null, note: null };
+  #snap: DashboardSnapshot = {
+    loaded: false,
+    rooms: [],
+    mine: null,
+    orders: [],
+    allergies: null,
+    clock: 0,
+    busy: false,
+    problem: null,
+    problemField: null,
+    note: null,
+  };
   readonly #listeners = new Set<() => void>();
   readonly #timers = new TimerRegistry();
   #open = false;
@@ -77,9 +97,9 @@ export class DashboardModel {
     void this.loadRooms();
   }
 
-  async enter(key: RoomKey): Promise<void> {
+  async enter(key: AnyRoomId): Promise<void> {
     this.#autoReloads = 0;
-    this.#update({ busy: true, problem: null, note: null });
+    this.#update({ busy: true, problem: null, problemField: null, note: null });
     const res = await api.enterRoom(key);
     if (!res.ok) {
       this.#update({ busy: false });
@@ -94,7 +114,7 @@ export class DashboardModel {
   async leave(): Promise<void> {
     this.#autoReloads = 0;
     const name = this.#snap.mine?.name ?? "the room";
-    this.#update({ busy: true, problem: null, note: null });
+    this.#update({ busy: true, problem: null, problemField: null, note: null });
     const res = await api.leaveRoom();
     if (!res.ok) {
       this.#update({ busy: false });
@@ -105,8 +125,41 @@ export class DashboardModel {
     this.#done(`You left ${name}. Your place there is free for someone else.`);
   }
 
+  async createPrivateRoom(form: {
+    name: string;
+    areaCode: string;
+    invitees: string[];
+  }): Promise<{ ok: boolean; field: PrivateRoomField; existingRoomId?: PrivateRoomId }> {
+    this.#autoReloads = 0;
+    this.#update({ busy: true, problem: null, problemField: null, note: null });
+    const res = await api.createPrivateRoom(form);
+    if (!res.ok) {
+      const field = res.field ?? null;
+      this.#update({ busy: false, problemField: field });
+      this.#problem(res.message);
+      return { ok: false, field, ...(res.existingRoomId ? { existingRoomId: res.existingRoomId } : {}) };
+    }
+    await this.loadRooms();
+    this.#done(`Private room ${res.room.name} created. You are in the room.`, true);
+    return { ok: true, field: null };
+  }
+
+  async allowUsername(roomId: PrivateRoomId, username: string): Promise<boolean> {
+    this.#autoReloads = 0;
+    this.#update({ busy: true, problem: null, problemField: null, note: null });
+    const res = await api.allowInPrivateRoom(roomId, username);
+    if (!res.ok) {
+      this.#update({ busy: false });
+      this.#problem(res.message);
+      return false;
+    }
+    await this.loadRooms();
+    this.#done(`Invited ${res.username}. They can now enter from their dashboard.`, true);
+    return true;
+  }
+
   async saveAllergies(allergies: Allergen[]): Promise<void> {
-    this.#update({ busy: true, problem: null, note: null });
+    this.#update({ busy: true, problem: null, problemField: null, note: null });
     const res = await api.saveAllergies(allergies);
     if (!res.ok) {
       this.#update({ busy: false });
@@ -132,15 +185,16 @@ export class DashboardModel {
     if (!orders.ok) this.#problem(orders.message);
   }
 
-  #scheduleTimers(rooms: RoomView[]): void {
+  #scheduleTimers(rooms: RoomOverviewItem[]): void {
     const now = Date.now();
     this.#timers.clear("clock");
     this.#timers.clear("reopen");
-    const ends = rooms.flatMap((r) => (r.endsAt && r.endsAt > now ? [r.endsAt] : []));
+    const fullRooms = rooms.filter((r): r is RoomView => !isInvitedOnlyRoom(r));
+    const ends = fullRooms.flatMap((r) => (r.endsAt && r.endsAt > now ? [r.endsAt] : []));
     if (ends.length) this.#tick(Math.max(...ends));
-    // Only for a shopper waiting for a place: someone already in a room is not told about others.
+    // Only for a shopper waiting for a place in a fixed room (private rooms close instead of reopening, Requirement 4.7).
     if (this.#snap.mine) return;
-    const closed = rooms.filter((r) => !r.open && r.reopensAt && r.reopensAt > now);
+    const closed = fullRooms.filter((r) => !r.privateRoom && !r.open && r.reopensAt && r.reopensAt > now);
     if (!closed.length) return;
     const at = Math.min(...closed.map((r) => r.reopensAt ?? Number.MAX_SAFE_INTEGER));
     const names = closed.filter((r) => r.reopensAt === at).map((r) => r.name);
@@ -161,7 +215,7 @@ export class DashboardModel {
       const at = Date.now();
       this.#update({ clock: at });
       // A room's hour just ended: read the rooms again (that also schedules the next clock).
-      if (this.#snap.rooms.some((r) => r.endsAt !== null && r.endsAt <= at)) this.#autoReload();
+      if (this.#snap.rooms.some((r) => !isInvitedOnlyRoom(r) && r.endsAt !== null && r.endsAt <= at)) this.#autoReload();
       else this.#tick(until);
     });
   }

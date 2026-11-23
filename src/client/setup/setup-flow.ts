@@ -1,4 +1,4 @@
-// Setup_Page logic (Requirement 2, 3). Two steps (user, 2026-11-06):
+// Setup_Page logic (Requirement 2, 3; Phase 3 F5, F6, F11). Two steps (user, 2026-11-06):
 //   1) Chrome may use the microphone.
 //   2) The shopper records their voice (Start recording / Stop recording, their control), plays it back
 //      and confirms they heard it. Hearing the playback also proves the speakers work, so there is no
@@ -6,8 +6,10 @@
 // Nothing starts on its own: every step waits for the shopper's button. Kept outside React so timers,
 // microphone and speech have one owner and are released in dispose().
 import { TimerRegistry } from "../../shared/timers";
+import { chooseMic, chosenMic, listMics, onMicsChanged, type MicOption } from "../audio/mic-device";
 import { say, stopSpeaking } from "../speech";
-import { detectPlatform, fixFor, meter, micPermission, requestMic, type Fix, type Platform } from "./mic-check";
+import { Announcer } from "../status/announcer";
+import { detectPlatform, fixFor, meter, micPermission, requestMic, watchMicPermission, type Fix, type Platform } from "./mic-check";
 import { setupPass } from "./setup-pass";
 
 export type SetupStep = "mic" | "hear";
@@ -22,6 +24,8 @@ export type SetupSnapshot = {
   checks: Record<"mic" | "hear", CheckState>;
   fix: Fix | null;
   level: number;
+  mics: MicOption[];
+  selectedMic: string | null;
 };
 
 const MAX_RECORDING_MS = 15_000; // safety cap if the shopper never chooses Stop recording
@@ -33,7 +37,17 @@ const LOUD_LEVEL = 0.08;
 
 export class SetupFlow {
   readonly platform: Platform = detectPlatform();
-  #snap: SetupSnapshot = { step: "mic", hearPhase: "ready", played: false, checks: { mic: "wait", hear: "wait" }, fix: null, level: 0 };
+  readonly announcer = new Announcer();
+  #snap: SetupSnapshot = {
+    step: "mic",
+    hearPhase: "ready",
+    played: false,
+    checks: { mic: "wait", hear: "wait" },
+    fix: null,
+    level: 0,
+    mics: [],
+    selectedMic: chosenMic(),
+  };
   readonly #listeners = new Set<() => void>();
   readonly #timers = new TimerRegistry();
   #stream: MediaStream | null = null;
@@ -45,6 +59,8 @@ export class SetupFlow {
   #playback: HTMLAudioElement | null = null;
   #recordingUrl: string | null = null;
   #disposed = false;
+  #unwatchMics: (() => void) | null = null;
+  #unwatchPerm: (() => void) | null = null;
   /** Automatic microphone re-checks in the current series (MAX_MIC_RETRIES). */
   #retries = 0;
 
@@ -54,9 +70,30 @@ export class SetupFlow {
   };
   getSnapshot = (): SetupSnapshot => this.#snap;
 
-  async begin(): Promise<void> {
+  async begin(reason?: "mic-lost"): Promise<void> {
+    this.#disposed = false;
     setupPass.clear(); // the store needs a pass from this visit
-    const allowed = (await micPermission()) === "granted";
+    void this.#refreshMics();
+    this.#unwatchMics?.();
+    this.#unwatchMics = onMicsChanged(() => void this.#refreshMics());
+    this.#unwatchPerm?.();
+    this.#unwatchPerm = watchMicPermission(() => {
+      if (!this.#disposed) void this.checkMic(true);
+    });
+    const perm = await micPermission();
+    if (this.#disposed) return;
+    if (reason === "mic-lost") {
+      const notice =
+        "Your microphone permission was turned off while you were in the store. Turn it back on and check your microphone to return to shopping.";
+      this.announcer.say(notice);
+      if (perm === "denied") {
+        void this.checkMic(true);
+      } else {
+        void say(notice);
+      }
+      return;
+    }
+    const allowed = perm === "granted";
     void say(
       allowed
         ? "Before you shop, let's check your microphone. Choose Start the microphone check."
@@ -64,18 +101,34 @@ export class SetupFlow {
     );
   }
 
-  /** `auto`: started by the retry timer; a button press starts a new series of retries. */
+  selectMic(deviceId: string | null): void {
+    if (this.#snap.hearPhase === "recording") return;
+    chooseMic(deviceId);
+    this.#update({ selectedMic: chosenMic() });
+    if (this.#snap.step === "hear") void this.checkMic();
+  }
+
+  async #refreshMics(): Promise<void> {
+    const mics = await listMics();
+    if (this.#disposed) return;
+    this.#update({ mics, selectedMic: chosenMic() });
+  }
+
+  /** `auto`: started by the retry timer or permission listener; a button press starts a new series of retries. */
   async checkMic(auto = false): Promise<void> {
     if (!auto) this.#retries = 0;
     this.#timers.clear("retry");
-    const result = await requestMic();
+    for (const t of this.#stream?.getTracks() ?? []) t.stop();
+    this.#stream = null;
+    const result = await requestMic(this.#snap.selectedMic);
     if (this.#disposed) {
       if (result.ok) for (const t of result.stream.getTracks()) t.stop();
       return;
     }
+    void this.#refreshMics();
     if (!result.ok) {
       this.#mark("mic", "fail");
-      this.#showFix(fixFor(result.problem, this.platform));
+      this.#showFix(fixFor(result.problem, this.platform, result.detail));
       // cost-cap: one-shot, RETRY_MS each, at most MAX_MIC_RETRIES in a row; the button starts a new series
       if (result.problem !== "dismissed" && this.#retries < MAX_MIC_RETRIES) {
         this.#retries += 1;
@@ -85,8 +138,13 @@ export class SetupFlow {
     }
     this.#stream = result.stream;
     this.#mark("mic", "pass");
-    this.#update({ step: "hear", hearPhase: "ready", fix: null });
-    void say("Good. Choose Start recording, say Hello Virtual Mart, then choose Stop recording.");
+    this.#update({ step: "hear", hearPhase: "ready", fix: null, selectedMic: chosenMic() });
+    if (result.fallbackNotice) {
+      this.announcer.say(result.fallbackNotice);
+      void say(result.fallbackNotice);
+    } else {
+      void say("Good. Choose Start recording, say Hello Virtual Mart, then choose Stop recording.");
+    }
   }
 
   /** "Start recording" button. Nothing is spoken while recording, so our own voice is not recorded. */
@@ -165,6 +223,10 @@ export class SetupFlow {
 
   dispose(): void {
     this.#disposed = true;
+    this.#unwatchMics?.();
+    this.#unwatchMics = null;
+    this.#unwatchPerm?.();
+    this.#unwatchPerm = null;
     this.#timers.clearAll();
     this.#stopPlayback();
     this.#releaseMic();
@@ -186,7 +248,20 @@ export class SetupFlow {
     this.#playback = null;
     this.#update({ hearPhase: "review", played: this.#snap.played || ended });
     if (ended) void say("If you heard your voice, choose I heard my voice. If not, choose Record again.");
-    else this.#showFix({ title: "Your recording did not play", steps: ["Turn the volume up.", this.platform === "mac" ? "Apple menu, System Settings, Sound, Output: pick your headphones or speakers." : "Settings, System, Sound, Output: pick your headphones or speakers.", "Choose Play my recording again."], spoken: "Your recording did not play. Turn the volume up, check your speakers, then choose Play my recording again." });
+    else
+      this.#showFix({
+        title: "Your recording did not play",
+        steps: [
+          "Turn the volume up.",
+          this.platform === "mac"
+            ? "Apple menu, System Settings, Sound, Output: pick your headphones or speakers."
+            : "Settings, System, Sound, Output: pick your headphones or speakers.",
+          "Choose Play my recording again.",
+        ],
+        spoken: "Your recording did not play. Turn the volume up, check your speakers, then choose Play my recording again.",
+        drawing: "/setup/check-mute-and-input.svg",
+        detail: "PlaybackError: Audio playback failed to complete",
+      });
   }
 
   #stopPlayback(): void {
