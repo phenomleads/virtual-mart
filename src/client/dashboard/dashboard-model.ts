@@ -125,11 +125,27 @@ export class DashboardModel {
     this.#done(`You left ${name}. Your place there is free for someone else.`);
   }
 
+  async createPublicRoom(areaCode: string): Promise<{ ok: boolean; field: PrivateRoomField; existingRoomId?: AnyRoomId }> {
+    this.#autoReloads = 0;
+    this.#update({ busy: true, problem: null, problemField: null, note: null });
+    const res = await api.createPublicRoom({ areaCode });
+    if (!res.ok) {
+      const field = res.field ?? null;
+      this.#update({ busy: false, problemField: field });
+      this.#problem(res.message);
+      await this.loadRooms();
+      return { ok: false, field, ...(res.existingRoomId ? { existingRoomId: res.existingRoomId } : {}) };
+    }
+    await this.loadRooms();
+    this.#done(`Public room ${res.room.name} started. You are in the room.`, true);
+    return { ok: true, field: null };
+  }
+
   async createPrivateRoom(form: {
     name: string;
     areaCode: string;
     invitees: string[];
-  }): Promise<{ ok: boolean; field: PrivateRoomField; existingRoomId?: PrivateRoomId }> {
+  }): Promise<{ ok: boolean; field: PrivateRoomField; existingRoomId?: AnyRoomId }> {
     this.#autoReloads = 0;
     this.#update({ busy: true, problem: null, problemField: null, note: null });
     const res = await api.createPrivateRoom(form);
@@ -192,15 +208,15 @@ export class DashboardModel {
     const fullRooms = rooms.filter((r): r is RoomView => !isInvitedOnlyRoom(r));
     const ends = fullRooms.flatMap((r) => (r.endsAt && r.endsAt > now ? [r.endsAt] : []));
     if (ends.length) this.#tick(Math.max(...ends));
-    // Only for a shopper waiting for a place in a fixed room (private rooms close instead of reopening, Requirement 4.7).
+    // Notify when a full or last-call public room finishes its hour so a waiting shopper can start a new one.
     if (this.#snap.mine) return;
     const closed = fullRooms.filter((r) => !r.privateRoom && !r.open && r.reopensAt && r.reopensAt > now);
     if (!closed.length) return;
     const at = Math.min(...closed.map((r) => r.reopensAt ?? Number.MAX_SAFE_INTEGER));
     const names = closed.filter((r) => r.reopensAt === at).map((r) => r.name);
-    // cost-cap: one-shot at a room's reopen time, at most ROOM_HOUR_MS away; cleared in dispose()
+    // cost-cap: one-shot at a room's end time, at most ROOM_HOUR_MS away; cleared in dispose()
     this.#timers.once("reopen", Math.min(at - now, ROOM_HOUR_MS), () => {
-      const text = `${names.join(" and ")} ${names.length === 1 ? "is" : "are"} open again. You can enter now.`;
+      const text = `${names.join(" and ")} ended. You can start a new public room now.`;
       this.#autoReload();
       this.#done(text, true);
     });

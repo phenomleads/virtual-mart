@@ -8,7 +8,7 @@ import { withVoice, WorkersAIFluxSTT, WorkersAITTS, type VoiceTurnContext } from
 import { applyCartChange, cartItemCount } from "../shared/cart";
 import { formatDollars } from "../shared/money";
 import { cartTotals, hstCents, unitPriceCents } from "../shared/pricing";
-import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, isOrderRequest, torontoDay, totalWithDelivery, MAX_ORDERS_KEPT, orderTotals, ORDER_RETENTION_MS, torontoTime, type DeliveryRequest, type Order, type OrderView, type Payment } from "../shared/orders";
+import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, cityTime, isOrderRequest, torontoDay, totalWithDelivery, MAX_ORDERS_KEPT, orderTotals, ORDER_RETENTION_MS, type DeliveryRequest, type Order, type OrderView, type Payment } from "../shared/orders";
 import { ALLERGENS, normalizeAllergens, type Allergen, type Catalog, type Product } from "../shared/catalog";
 import { ROOM_HOUR_MS, type AnyRoomId } from "../shared/rooms";
 import {
@@ -26,7 +26,7 @@ import {
   type Pending,
   type ShopperState,
 } from "../shared/conversation";
-import { ClientMessage, type CartView, type ServerMessage } from "../shared/protocol";
+import { ClientMessage, type CartView, type ConversationLine, type ServerMessage } from "../shared/protocol";
 import { rewriteForSpeech } from "../shared/speech-rewriter";
 import { TimerRegistry } from "../shared/timers";
 import { classifyAllergyChange, classifyAnswer } from "./assistant/classify";
@@ -66,15 +66,16 @@ export type RoomRecord = {
   capScheduleId: string | null;
 };
 const EMPTY_ROOM: RoomRecord = { participants: {}, meetingKey: null, meetingId: null, hourStart: 0, joins: 0, capScheduleId: null };
-export type ShopperRecord = ShopperState & { orders: Order[]; orderNoticeDay: string; lastSeenAt: number; lastActiveAt: number; idleCheckIds: string[]; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord; allergiesChanged: boolean };
+export type ShopperRecord = ShopperState & { orders: Order[]; orderNoticeDay: string; lastSeenAt: number; lastActiveAt: number; idleCheckIds: string[]; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord; allergiesChanged: boolean; conversation: ConversationLine[] };
 export const MAX_ROOM_JOINS_PER_HOUR = 60; // Requirement 1.6
+export const MAX_CONVERSATION_LINES = 40;
 // Requirement 14.5 as changed by Addendum A item 20: the server ends a voice visit when the room's hour
 // ends (at most ROOM_HOUR_MS after a join), instead of after 20 minutes.
 const OTHER_TAB_MESSAGE = "Virtual Mart opened in another tab with your name, so this tab stopped. Use the other tab, or press any key to shop here instead.";
 type ConnState = { connectedAt: number; mode: "hold" | "flux"; theme?: "dark" | "light" };
 type Hold = { holding: boolean; parts: string[] };
 
-const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, orders: [], orderNoticeDay: "", lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: EMPTY_ROOM, allergiesChanged: false };
+const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, orders: [], orderNoticeDay: "", lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: EMPTY_ROOM, allergiesChanged: false, conversation: [] };
 const HISTORY_MESSAGES = 6; // enough for "add one" after a question; less means fewer stale answers copied
 // Code-written failure lines are kept out of the model's history: models copied them into later answers
 // (2026-11-06: after one apology, every reply started "I am sorry, I am having trouble").
@@ -315,7 +316,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     if (!last) return "";
     this.setState({ ...this.state, orderNoticeDay: today });
     // A room order waits for its room's hour to end before it goes to the store (Addendum A item 11).
-    if (last.delivery.kind === "room" && now < last.delivery.endsAt) return `Your order ${spell(last.id)} goes to the store with your ${last.delivery.roomName} neighbors' orders at ${torontoTime(last.delivery.endsAt)}, and will be delivered ${DELIVERY_TIME_TEXT}. `;
+    if (last.delivery.kind === "room" && now < last.delivery.endsAt) return `Your order ${spell(last.id)} goes to the store with your ${last.delivery.roomName} neighbors' orders at ${cityTime(last.delivery.endsAt, last.delivery.city)}, and will be delivered ${DELIVERY_TIME_TEXT}. `;
     const which = todays.length === 1 ? `Your order ${spell(last.id)} is` : `Your ${todays.length} orders from today are`;
     return `${which} on its way and will be delivered ${DELIVERY_TIME_TEXT}. `;
   }
@@ -456,8 +457,12 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     this.#turnNotice = "";
     const shownNow = discard ? [] : shown;
     const recentProductIds = shownNow.length ? shownNow.map((p) => p.id) : this.state.recentProductIds;
-    if (discard) this.setState({ ...this.state, recentProductIds });
-    else this.setState({ ...this.state, cart: next.cart, allergies: changedByTurn ? next.allergies : this.state.allergies, pending: next.pending, recentProductIds, allergiesChanged: this.state.allergiesChanged || changedByTurn });
+    // Keep store assistant chat across Dashboard <-> Store navigation until an order is completed.
+    const conversation: ConversationLine[] = opts.orderPlaced
+      ? []
+      : [...(this.state.conversation ?? []), { role: "shopper" as const, text: heard }, { role: "assistant" as const, text: reply }].slice(-MAX_CONVERSATION_LINES);
+    if (discard) this.setState({ ...this.state, recentProductIds, conversation });
+    else this.setState({ ...this.state, cart: next.cart, allergies: changedByTurn ? next.allergies : this.state.allergies, pending: next.pending, recentProductIds, allergiesChanged: this.state.allergiesChanged || changedByTurn, conversation });
     this.#broadcast(this.#stateMessage());
     this.#broadcast({ type: "vm_turn", heard, reply, model, shown: shownNow });
     return spoken;
@@ -582,7 +587,10 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     this.setState({ ...this.state, cart: result.cart, lastActiveAt: Date.now() });
     this.#broadcast(this.#stateMessage());
     const name = catalog.get(productId)?.shortName ?? "That item";
-    const what = quantity === 0 ? `${name} removed.` : `${name}: ${quantity}.`;
+    let what: string;
+    if (quantity === 0) what = `Removed ${name} from your cart.`;
+    else if (quantity > current) what = `Added ${quantity - current} ${name}. ${name}: ${quantity}.`;
+    else what = `Removed ${current - quantity} ${name}. ${name}: ${quantity}.`;
     this.#send(connection, { type: "vm_status", text: `${what} ${cartStatusLine(result.cart, catalog)}` });
   }
 
@@ -608,20 +616,22 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
           ok: false,
           message: r.reason === "checked_out" ? "You already placed an order in this room's hour. This order can be delivered to you alone instead." : "You are not in a neighborhood room right now, so there is no shared delivery. Choose a room on your dashboard, or deliver alone.",
         };
-      delivery = { kind: "room", hourId: r.room.hourId, roomName: r.room.name, endsAt: r.room.endsAt };
+      delivery = { kind: "room", hourId: r.room.hourId, roomName: r.room.name, endsAt: r.room.endsAt, city: r.room.area.city };
       fee = r.shareNowCents;
       roomOrders = r.orders;
-      notice = `${this.name} checked out: ${r.orders} order${r.orders === 1 ? "" : "s"} in ${r.room.name} now share the $10.00 delivery, sent to the store at ${torontoTime(r.room.endsAt)}.`;
+      notice = `${this.name} checked out: ${r.orders} order${r.orders === 1 ? "" : "s"} in ${r.room.name} now share the $10.00 delivery, sent to the store at ${cityTime(r.room.endsAt, r.room.area.city)}.`;
     }
     const totals = orderTotals(this.state.cart, catalog, fee);
     const order: Order = { id, placedAt: now, lines, ...totals, delivery, deliveryFeeCents: fee, payment };
     const kept = [order, ...(this.state.orders ?? [])].filter((o) => now - o.placedAt < ORDER_RETENTION_MS).slice(0, MAX_ORDERS_KEPT);
-    this.setState({ ...this.state, cart: [], pending: null, orders: kept, lastActiveAt: now });
+    // Clear store assistant chat history once the order is placed so the next shopping trip starts fresh.
+    void this.sql`DELETE FROM cf_voice_messages`;
+    this.setState({ ...this.state, cart: [], pending: null, recentProductIds: [], conversation: [], orders: kept, lastActiveAt: now });
     this.#broadcast(this.#stateMessage());
     const paid = payment === "on_delivery" ? "paid when it arrives" : "paid with the demo card";
     const how =
       delivery.kind === "room"
-        ? `shared with your ${delivery.roomName} neighbors. Your delivery share is ${formatDollars(fee)} now and gets smaller if more neighbors check out before ${torontoTime(delivery.endsAt)}, when the room's orders go to the store`
+        ? `shared with your ${delivery.roomName} neighbors. Your delivery share is ${formatDollars(fee)} now and gets smaller if more neighbors check out before ${cityTime(delivery.endsAt, delivery.city)}, when the room's orders go to the store`
         : "delivered to you alone";
     const spoken = `Thank you. Order ${id.split("").join(" ")} is placed: ${totals.itemCount} item${totals.itemCount === 1 ? "" : "s"}, ${formatDollars(order.totalCents)} with tax, ${paid}, ${how}. It will be delivered ${DELIVERY_TIME_TEXT}.`;
     const view: OrderView = { ...order, currentFeeCents: fee, currentTaxCents: order.taxCents, currentTotalCents: order.totalCents, roomOrders, feeFinal: delivery.kind !== "room", status: delivery.kind === "room" ? "waiting" : "on_its_way" };
@@ -709,7 +719,13 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   #stateMessage(): ServerMessage {
     const catalog = this.#catalog;
     const p = this.state.pending;
-    return { type: "vm_state", cart: this.#cartView(catalog), allergies: this.state.allergies, question: p && catalog ? questionFor(p, catalog, this.state.allergies ?? []) : null };
+    return {
+      type: "vm_state",
+      cart: this.#cartView(catalog),
+      allergies: this.state.allergies,
+      question: p && catalog ? questionFor(p, catalog, this.state.allergies ?? []) : null,
+      conversation: this.state.conversation ?? [],
+    };
   }
 
   #send(connection: Connection, msg: ServerMessage): void {

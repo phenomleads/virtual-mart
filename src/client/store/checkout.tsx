@@ -5,8 +5,8 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { formatDollars } from "../../shared/money";
-import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, totalWithDelivery, torontoTime, type DeliveryRequest, type OrderView, type Payment } from "../../shared/orders";
-import { HST_PERCENT } from "../../shared/pricing";
+import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, cityTime, totalWithDelivery, type DeliveryRequest, type OrderView, type Payment } from "../../shared/orders";
+import { TAX_PERCENT } from "../../shared/pricing";
 import { OrderSummary } from "../orders/OrderSummary";
 import type { StoreSession, StoreSnapshot } from "./store-session";
 
@@ -112,7 +112,7 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
               {room && canShare && (
                 <label className="choice">
                   <input type="radio" name="delivery" value="room" checked={choice === "room"} onChange={() => setDelivery("room")} />
-                  Share the delivery with your {room.room.name} neighbors: {formatDollars(room.shareNowCents)} now ({room.checkedOut + 1} order{room.checkedOut === 0 ? "" : "s"} sharing $10.00). Less if more neighbors check out; final at {torontoTime(room.room.endsAt)}, when the room's orders go to the store.
+                  Share the delivery with your {room.room.name} neighbors: {formatDollars(room.shareNowCents)} now ({room.checkedOut + 1} order{room.checkedOut === 0 ? "" : "s"} sharing $10.00). Less if more neighbors check out; final at {cityTime(room.room.endsAt, room.room.area.city)}, when the room's orders go to the store.
                 </label>
               )}
               <label className="choice">
@@ -150,13 +150,13 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
               )}
               <span>Delivery{choice === "alone" ? "" : " (your share)"}</span>
               <span>{formatDollars(fee)}</span>
-              <span>Ontario HST {HST_PERCENT}%</span>
+              <span>Tax ({TAX_PERCENT}%)</span>
               <span>{formatDollars(due.taxCents)}</span>
               <span className="big">Total</span>
               <span className="big">{formatDollars(due.totalCents)}</span>
             </div>
             <p className="hearing">
-              {choice === "room" && room ? `Goes to the store with your neighbors' orders at ${torontoTime(room.room.endsAt)}, then delivered ${DELIVERY_TIME_TEXT}. Orders are final once placed.` : `Delivered ${DELIVERY_TIME_TEXT}. Orders are final once placed.`}
+              {choice === "room" && room ? `Goes to the store with your neighbors' orders at ${cityTime(room.room.endsAt, room.room.area.city)}, then delivered ${DELIVERY_TIME_TEXT}. Orders are final once placed.` : `Delivered ${DELIVERY_TIME_TEXT}. Orders are final once placed.`}
             </p>
             <button type="button" className="checkout-btn" disabled={snap.placing} onClick={() => session.placeOrder(request, payment)}>
               {snap.placing ? "Placing your order..." : `Place my order: ${formatDollars(due.totalCents)}`}

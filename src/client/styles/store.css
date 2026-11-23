@@ -74,11 +74,33 @@
 }
 .store-top-room {
   flex: 1;
+  min-width: 0;
   font-size: 24px;
   color: var(--d-muted);
 }
 .store-top-room strong {
   color: var(--d-gold);
+}
+.top-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+.signed-in-as {
+  font-size: 20px;
+  color: var(--d-muted);
+  white-space: nowrap;
+}
+.signed-in-as strong {
+  color: var(--d-text);
+}
+.stage .signout-btn {
+  font-size: 20px;
+  font-weight: 700;
+  padding: 8px 16px;
+  border-radius: 12px;
+  white-space: nowrap;
 }
 .stage .theme-toggle-btn {
   font-size: 22px;
@@ -88,6 +110,7 @@
   border: 2px solid var(--d-gold-edge);
   background: var(--d-panel-2);
   color: var(--d-text);
+  white-space: nowrap;
 }
 .stage a.go-dash-btn {
   display: block;
@@ -135,6 +158,16 @@
 }
 .mic-select-row .hearing {
   grid-column: 1 / 3;
+}
+.stage .test-mic-link {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--d-coupon);
+  text-decoration: underline;
+}
+.mic-select-row .test-mic-link {
+  grid-column: 1 / 3;
+  justify-self: start;
 }
 .stage .back-btn {
   display: inline-flex;
@@ -360,7 +393,7 @@
 }
 .search-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr auto auto;
   gap: 10px;
 }
 .stage .search-row input {
@@ -473,6 +506,11 @@
   font-weight: 700;
   border: 1px solid var(--d-edge);
   color: var(--d-muted);
+}
+.tag.in-cart {
+  border-color: var(--d-green-edge);
+  background: var(--d-green);
+  color: var(--d-on-green);
 }
 .tag.coupon {
   border-color: var(--d-coupon);

@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { USERNAME_MIN, normalizeUsername } from "../../shared/username";
 import { api } from "../api";
+import { setupPass } from "../setup/setup-pass";
 import { Announcer } from "../status/announcer";
 import { StatusAnnouncer } from "../status/StatusAnnouncer";
 import { ThemeToggle } from "../ThemeToggle";
@@ -36,6 +37,12 @@ function LoginPage() {
     setBusy(false);
     if (!result.ok) {
       setError(result.message);
+      return;
+    }
+    if (result.isNew) {
+      // New shoppers run the microphone check right away, then go straight to the dashboard to pick a room.
+      setupPass.clear(result.username);
+      await navigate({ to: "/setup", search: { next: "dashboard" } });
       return;
     }
     await navigate({ to: "/dashboard" }); // rooms, orders and allergies; New order goes to the store (D92)

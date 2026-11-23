@@ -6,7 +6,7 @@
 // this page must handle every one (vm_utterance starts the turn; losing it loses the request).
 import { VoiceClient } from "agents/voice/client";
 import { couponProducts, searchCatalog, toCatalog, type Allergen, type Catalog, type Product } from "../../shared/catalog";
-import type { CartView, ServerMessage } from "../../shared/protocol";
+import type { CartView, ConversationLine, ServerMessage } from "../../shared/protocol";
 import type { DeliveryRequest, OrderView, Payment } from "../../shared/orders";
 import type { RoomDetail } from "../../shared/rooms";
 import { TimerRegistry } from "../../shared/timers";
@@ -28,6 +28,8 @@ export const AFTER_REPLY_MS = 20_000; // reply finished and no new F hold
 export const MAX_CALL_MS = 120_000; // one call, whatever happens
 export const CONNECTION_MAX_MS = 60 * 60 * 1000; // pause after an hour (server enforces it too)
 export const IDLE_PAUSE_MS = 30 * 60 * 1000; // no key press or click for 30 minutes (Requirement 15.9)
+/** Brief settle time after RealtimeKit meeting.leave() so macOS CoreAudio exits WebRTC mode before cues speak. */
+export const AFTER_ROOM_LEAVE_MS = 250;
 const IDLE_TEXT = "You were away for 30 minutes, so Virtual Mart paused. Press any key to come back.";
 const HOUR_TEXT = "You've been in the store for an hour, so Virtual Mart paused. Press any key to keep shopping.";
 const MAX_FAILED_CONNECTS = 5;
@@ -63,7 +65,7 @@ export const STAGE_TEXT: Record<Stage, string> = {
   paused: "Paused. Press any key to come back.",
 };
 
-export type ConversationLine = { role: "shopper" | "assistant"; text: string };
+export type { ConversationLine };
 export type Tab = "assistant" | "room";
 export type Screen = "store" | "checkout";
 /** What the Product_Panel shows: a typed search, the store assistant's last answer, or the coupons. */
@@ -159,6 +161,7 @@ export class StoreSession {
   #unwatchMics: (() => void) | null = null;
   #unwatchPerm: (() => void) | null = null;
   #pendingMicFallback: string | null = null;
+  #pendingRoomDisableCue: string | null = null;
 
   /** No side effects here (React may construct twice); open() connects and starts listening. */
   constructor(username: string, mode: "hold" | "flux", onMicLost: () => void) {
@@ -181,6 +184,19 @@ export class StoreSession {
         if (this.#client.connected) this.#client.sendJSON({ type: "room_line", text });
       },
       onRoomChanged: () => void this.refreshRoom(),
+      onAfterReleaseLeave: () => {
+        if (!this.#open || this.#roomHolding) return;
+        // cost-cap: AFTER_ROOM_LEAVE_MS (250 ms), one-shot; lets macOS CoreAudio finish leaving WebRTC mode
+        // after meeting.leave() so VoiceOver ("Block party off.") and speechSynthesis ("block party disabled")
+        // both play reliably. Cleared in #onRoomHold, #pause, #onVisibility and dispose.
+        this.#timers.once("room-disable-cue", AFTER_ROOM_LEAVE_MS, () => {
+          if (!this.#open || this.#roomHolding) return;
+          const cue = this.#pendingRoomDisableCue;
+          this.#pendingRoomDisableCue = null;
+          this.announcer.say("Block party off.");
+          if (cue) void say(cue);
+        });
+      },
     });
     // End of speech comes from the F release; the long silence timeout stops a pause mid-hold ending it.
     this.#client = new VoiceClient({ agent: "ShopperAgent", name: username, audioInput: this.#input, silenceDurationMs: 30_000 });
@@ -239,6 +255,7 @@ export class StoreSession {
     this.#unwatchPerm = null;
     this.#endCall();
     this.#roomHolding = false;
+    this.#pendingRoomDisableCue = null;
     void this.room.leave(); // Requirement 14.4: leave the block party when the page closes
     this.#keys?.dispose();
     this.#keys = null;
@@ -548,6 +565,9 @@ export class StoreSession {
       }
       if (!this.#roomHolding) return; // released while the room loaded
     }
+    this.#timers.clear("room-disable-cue");
+    this.#pendingRoomDisableCue = null;
+    this.room.cancelPendingLeave();
     this.announcer.say("Block party on.");
     this.announcer.beginQuiet();
     // No block party while the store assistant speaks (10.6): holding J stops the reply.
@@ -556,11 +576,27 @@ export class StoreSession {
     if (!this.room.isIn) {
       this.#setStage("room-joining");
       const joined = await this.room.join();
-      if (!joined || !this.#roomHolding) return this.#afterRoomHold();
+      if (!joined) {
+        const stillHolding = this.#roomHolding;
+        this.#roomHolding = false;
+        if (this.#snap.buttonTalk === "J") this.#clearButton();
+        if (stillHolding) {
+          if (this.#snap.stage === "room-joining" || this.#snap.stage === "room-talking") this.#update({ stage: "ready" });
+          this.announcer.endQuiet(null);
+        }
+        return;
+      }
+      if (!this.#roomHolding) {
+        void this.room.leave();
+        return;
+      }
     }
     // The microphone and the room's sound turn on only after the cue has finished (10.4).
     await say("block party enabled");
-    if (!this.#roomHolding) return this.#afterRoomHold();
+    if (!this.#roomHolding) {
+      void this.room.leave();
+      return;
+    }
     this.room.hold();
     this.#setStage("room-talking");
   }
@@ -569,16 +605,23 @@ export class StoreSession {
     if (this.#snap.buttonTalk === "J") this.#clearButton();
     if (!this.#roomHolding) return;
     this.#roomHolding = false;
-    this.room.release(); // microphone off first, so the cue below is not sent to the room
-    // Spoken like "block party enabled" at the press (user, 2026-11-09).
-    void say(reason === "cap" ? "block party disabled. That's 10 minutes of talking. Hold J again to keep talking." : "block party disabled");
-    this.#afterRoomHold();
-  }
-
-  #afterRoomHold(): void {
-    this.announcer.endQuiet(null);
+    const cue = reason === "cap" ? "block party disabled. That's 10 minutes of talking. Hold J again to keep talking." : "block party disabled";
+    if (this.room.getSnapshot().talking) {
+      // Option 2B: mute immediately and leave RealtimeKit after ROOM_AFTER_RELEASE_MS (2 s), then announce
+      // "Block party off." (VoiceOver) and speak "block party disabled" once WebRTC has released CoreAudio.
+      this.#pendingRoomDisableCue = cue;
+      this.room.release();
+      if (this.#snap.stage === "room-joining" || this.#snap.stage === "room-talking") this.#update({ stage: "ready" });
+      this.announcer.clearQuiet();
+      return;
+    }
+    // Released before WebRTC mic opened (during join or "block party enabled"): cancel and announce right away.
+    this.#pendingRoomDisableCue = null;
+    if (this.room.getSnapshot().status === "joining" || this.room.isIn) void this.room.leave();
+    if (this.#snap.stage === "room-joining" || this.#snap.stage === "room-talking") this.#update({ stage: "ready" });
+    this.announcer.clearQuiet();
     this.announcer.say("Block party off.");
-    if (this.#snap.stage === "room-joining" || this.#snap.stage === "room-talking") this.#setStage("ready");
+    void say(cue);
   }
 
   #onRelease(key: PttKey, reason: string): void {
@@ -603,9 +646,9 @@ export class StoreSession {
   }
 
   #afterHoldEnded(): void {
+    if (this.#snap.stage === "opening" || this.#snap.stage === "recording") this.#update({ stage: "ready" });
     this.announcer.endQuiet(null);
     this.announcer.say("Store assistant off.");
-    if (this.#snap.stage === "opening" || this.#snap.stage === "recording") this.#setStage("ready");
   }
 
   async #ensureCall(): Promise<boolean> {
@@ -672,6 +715,8 @@ export class StoreSession {
     this.#roomSeq += 1; // a room load still in flight must not start the room timers again
     this.#timers.clear("room-clock"); // set again by refreshRoom() when the page reconnects
     this.#timers.clear("room-end");
+    this.#timers.clear("room-disable-cue");
+    this.#pendingRoomDisableCue = null;
     this.#endCall();
     this.#clearButton();
     this.#roomHolding = false;
@@ -699,6 +744,8 @@ export class StoreSession {
       this.#roomSeq += 1; // a room load still in flight must not start the room timers again
       this.#timers.clear("room-clock"); // set again by refreshRoom() on reconnect
       this.#timers.clear("room-end");
+      this.#timers.clear("room-disable-cue");
+      this.#pendingRoomDisableCue = null;
       this.#client.disconnect();
       this.#update({ connected: false });
       this.#setStage("offline");
@@ -789,7 +836,12 @@ export class StoreSession {
         // on screen use the new list at once; the screen reader hears it once.
         const changed = this.#allergiesKnown && (next.length !== before.length || next.some((a) => !before.includes(a)));
         this.#allergiesKnown = true;
-        this.#update({ cart: msg.cart, question: msg.question, allergies: next });
+        this.#update({
+          cart: msg.cart,
+          question: msg.question,
+          allergies: next,
+          ...(msg.conversation !== undefined ? { conversation: msg.conversation } : {}),
+        });
         if (changed) this.announcer.say(next.length ? `Allergies updated: ${next.join(", ")}. Product warnings now use this list.` : "Allergies updated: none. Product warnings now use this list.");
         return;
       }
@@ -813,9 +865,14 @@ export class StoreSession {
         return;
       case "vm_turn": {
         this.#timers.clear("after-release");
-        const conversation: ConversationLine[] = [...this.#snap.conversation, { role: "shopper", text: msg.heard }, { role: "assistant", text: msg.reply }];
+        // Normal turns already updated `conversation` in the preceding `vm_state` (including clearing it to []
+        // after an order is placed). Only append locally for the models-failed apology, which sends `vm_turn` alone.
+        const conversation: ConversationLine[] =
+          msg.model === "none (both models failed)"
+            ? [...this.#snap.conversation, { role: "shopper" as const, text: msg.heard }, { role: "assistant" as const, text: msg.reply }].slice(-MAX_CONVERSATION_LINES)
+            : this.#snap.conversation;
         const results: Results = msg.shown.length ? { kind: "assistant", title: "Found by the store assistant", products: msg.shown } : this.#snap.results;
-        this.#update({ conversation: conversation.slice(-MAX_CONVERSATION_LINES), products: msg.shown.length ? msg.shown : this.#snap.products, results, lastModel: msg.model, interim: "" });
+        this.#update({ conversation, products: msg.shown.length ? msg.shown : this.#snap.products, results, lastModel: msg.model, interim: "" });
         return;
       }
       case "vm_refused":

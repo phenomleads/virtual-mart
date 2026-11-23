@@ -1,32 +1,37 @@
-// Registry: one instance ("main"). Usernames (max 15, D66) and failed logins per IP (10 in 15 minutes locks
-// the IP for 15 minutes). Requirement 1.2, 1.9. Calls are handled one at a time by the platform, so the
-// checks below cannot race. No alarms: old rows are deleted on the next call.
+// Registry: one instance ("main"). Usernames (max 15, D66), failed logins per IP (10 in 15 minutes locks
+// the IP for 15 minutes), and unified Public + Private neighborhood rooms for Toronto and San Francisco.
+// Calls are handled one at a time by the platform, so checks cannot race. No alarms: old rows are deleted on the next call.
 import { DurableObject } from "cloudflare:workers";
+import { distanceKm } from "../shared/geo";
 import { ORDER_RETENTION_MS, memberShare } from "../shared/orders";
 import {
+  cityForAreaCode,
+  isCityId,
   isPrivateRoomId,
-  isRoomKey,
-  ROOM_KEYS,
+  isPublicRoomId,
+  PUBLIC_ROOM_OVERLAP_KM,
+  ROOM_LAST_CALL_MS,
   ROOM_LOG_KEEP_MS,
   ROOM_LOG_MAX_LINES,
+  ROOM_MAX_PEOPLE,
   roomEndsAt,
-  roomName,
   roomStatus,
   type AnyRoomId,
+  type CityId,
   type MyRoom,
-  type PrivateRoomArea,
   type PrivateRoomId,
   type PrivateRoomInfo,
+  type PublicRoomId,
+  type RoomArea,
   type RoomDetail,
-  type RoomKey,
   type RoomOverviewItem,
 } from "../shared/rooms";
 import { normalizeUsername } from "../shared/username";
 
-export const MAX_USERNAMES = 15; // PRD01 D66 (was 10)
+export const MAX_USERNAMES = 15; // PRD01 D66
 export const MAX_FAILED_LOGINS = 10;
 export const LOCK_WINDOW_MS = 15 * 60 * 1000;
-export const MAX_TABS_PER_USERNAME = 1; // one store tab per username (Addendum A item 16); a new tab replaces the old
+export const MAX_TABS_PER_USERNAME = 1; // one store tab per username; a new tab replaces the old
 export const MAX_TABS_TOTAL = 20;
 export const TAB_ROW_TTL_MS = 2 * 60 * 60 * 1000;
 
@@ -39,18 +44,32 @@ export type EnterRoomResult =
       reason: "full" | "last_call" | "checked_out" | "not_invited" | "not_found";
       reopensAt: number | null;
       room: string;
+      city?: CityId;
       creator?: string;
     };
 
-export type CreatePrivateRoomResult =
-  | { ok: true; room: MyRoom }
-  | { ok: false; reason: "already_open"; endsAt: number; existingRoomId: PrivateRoomId }
-  | { ok: false; reason: "checked_out"; room: string; endsAt: number };
+export type CanCreatePublicRoomResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "nearby_open";
+      existingRoomId: PublicRoomId;
+      existingName: string;
+      existingOpen: boolean;
+      endsAt: number;
+      city: CityId;
+      distanceKm: number;
+    }
+  | { ok: false; reason: "checked_out"; room: string; endsAt: number; city: CityId };
+
+export type CreatePublicRoomResult = { ok: true; room: MyRoom } | Exclude<CanCreatePublicRoomResult, { ok: true }>;
 
 export type CanCreatePrivateRoomResult =
   | { ok: true }
-  | { ok: false; reason: "already_open"; endsAt: number; existingRoomId: PrivateRoomId }
-  | { ok: false; reason: "checked_out"; room: string; endsAt: number };
+  | { ok: false; reason: "already_open"; endsAt: number; city: CityId; existingRoomId: PrivateRoomId }
+  | { ok: false; reason: "checked_out"; room: string; endsAt: number; city: CityId };
+
+export type CreatePrivateRoomResult = { ok: true; room: MyRoom } | Exclude<CanCreatePrivateRoomResult, { ok: true }>;
 
 export type AllowInPrivateRoomResult =
   | { ok: true; username: string }
@@ -69,6 +88,12 @@ export class Registry extends DurableObject<Env> {
     );
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS room_log (hour_id TEXT NOT NULL, at INTEGER NOT NULL, username TEXT NOT NULL, text TEXT NOT NULL)`);
     ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS public_rooms (id TEXT PRIMARY KEY, creator TEXT NOT NULL, name TEXT NOT NULL, city TEXT NOT NULL, area_code TEXT NOT NULL, area_label TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL, started_at INTEGER NOT NULL, ends_at INTEGER NOT NULL)`,
+    );
+    ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS area_meetings (area_code TEXT PRIMARY KEY, meeting_id TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+    );
+    ctx.storage.sql.exec(
       `CREATE TABLE IF NOT EXISTS private_rooms (id TEXT PRIMARY KEY, creator TEXT NOT NULL, name TEXT NOT NULL, area_code TEXT NOT NULL, area_label TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL, started_at INTEGER NOT NULL, ends_at INTEGER NOT NULL)`,
     );
     ctx.storage.sql.exec(
@@ -79,11 +104,7 @@ export class Registry extends DurableObject<Env> {
     );
   }
 
-  /**
-   * Open store tabs per username (Requirement 1.6), reported by each ShopperAgent when a tab connects or
-   * closes. Rows older than TAB_ROW_TTL_MS are ignored, so a crashed tab cannot block the store forever
-   * (connections end after 1 hour anyway).
-   */
+  /** Open store tabs per username, reported by each ShopperAgent when a tab connects or closes. */
   reportTabs(username: string, count: number, now: number): void {
     const sql = this.ctx.storage.sql;
     if (count <= 0) sql.exec(`DELETE FROM tabs WHERE username = ?`, username);
@@ -112,13 +133,24 @@ export class Registry extends DurableObject<Env> {
     return existed;
   }
 
-  // ---- Neighborhood rooms (PRD01 D90, Addendum A) and Private rooms (Phase 3 F1, Requirements 4-9) ----
-  // An hour row is created when the first person enters a fixed room or when a private room is created;
-  // the room is "in its hour" while now < ends_at. Members hold their place until the hour ends (left_at
-  // stays null), unless they leave before checking out. Nothing runs on a timer: every answer is worked out
-  // from the clock here (Requirement 7.6, 12.2).
+  // ---- Reusable RealtimeKit meeting IDs (bounded: 1 per curated area + 1 per private-room creator) ----
 
-  /** Saved RealtimeKit meeting id for a private-room creator (Requirement 9.2, 9.3). */
+  areaMeetingFor(areaCode: string): string | null {
+    const row = this.ctx.storage.sql
+      .exec<{ meeting_id: string }>(`SELECT meeting_id FROM area_meetings WHERE area_code = ?`, areaCode)
+      .toArray()[0];
+    return row?.meeting_id ?? null;
+  }
+
+  saveAreaMeeting(areaCode: string, meetingId: string, now: number): void {
+    this.ctx.storage.sql.exec(
+      `INSERT OR REPLACE INTO area_meetings (area_code, meeting_id, created_at) VALUES (?, ?, ?)`,
+      areaCode,
+      meetingId,
+      now,
+    );
+  }
+
   meetingFor(username: string): string | null {
     const row = this.ctx.storage.sql
       .exec<{ meeting_id: string }>(`SELECT meeting_id FROM user_meetings WHERE username = ?`, username)
@@ -126,7 +158,6 @@ export class Registry extends DurableObject<Env> {
     return row?.meeting_id ?? null;
   }
 
-  /** Saves or updates a creator's reusable RealtimeKit meeting id (Requirement 9.1, 9.3). */
   saveMeeting(username: string, meetingId: string, now: number): void {
     this.ctx.storage.sql.exec(
       `INSERT OR REPLACE INTO user_meetings (username, meeting_id, created_at) VALUES (?, ?, ?)`,
@@ -136,49 +167,117 @@ export class Registry extends DurableObject<Env> {
     );
   }
 
-  /** Read-only pre-check so the Worker avoids calling RealtimeKit createMeeting when creation would be refused. */
+  // ---- Public rooms (max 1 open public room per area or within 10 km; no preloaded empty rooms) ----
+
+  canCreatePublicRoom(username: string, area: RoomArea, now: number): CanCreatePublicRoomResult {
+    const mine = this.#mine(username, now);
+    if (mine?.checkedOut) {
+      return { ok: false, reason: "checked_out", room: mine.name, endsAt: mine.endsAt, city: mine.area.city };
+    }
+    const active = this.ctx.storage.sql
+      .exec<{ id: string; name: string; city: string; area_code: string; lat: number; lng: number; ends_at: number }>(
+        `SELECT id, name, city, area_code, lat, lng, ends_at FROM public_rooms WHERE ends_at > ? ORDER BY started_at ASC, id ASC`,
+        now,
+      )
+      .toArray();
+    for (const r of active) {
+      const dist = r.area_code === area.code ? 0 : distanceKm({ lat: area.lat, lon: area.lng }, { lat: r.lat, lon: r.lng });
+      if (dist <= PUBLIC_ROOM_OVERLAP_KM) {
+        const people = this.#people(r.id);
+        const existingOpen = now < r.ends_at - ROOM_LAST_CALL_MS && people < ROOM_MAX_PEOPLE;
+        const city = isCityId(r.city) ? r.city : cityForAreaCode(r.area_code);
+        return {
+          ok: false,
+          reason: "nearby_open",
+          existingRoomId: r.id as PublicRoomId,
+          existingName: r.name,
+          existingOpen,
+          endsAt: r.ends_at,
+          city,
+          distanceKm: Math.round(dist * 10) / 10,
+        };
+      }
+    }
+    return { ok: true };
+  }
+
+  createPublicRoom(username: string, name: string, area: RoomArea, meetingId: string, now: number): CreatePublicRoomResult {
+    this.#forgetOldRooms(now);
+    const check = this.canCreatePublicRoom(username, area, now);
+    if (!check.ok) return check;
+
+    const mine = this.#mine(username, now);
+    if (mine) this.leaveRoom(username, now);
+    if (meetingId) this.saveAreaMeeting(area.code, meetingId, now);
+
+    const id: PublicRoomId = `pub_${area.code}_${now}`;
+    const endsAt = roomEndsAt(now);
+    const sql = this.ctx.storage.sql;
+    sql.exec(
+      `INSERT INTO public_rooms (id, creator, name, city, area_code, area_label, lat, lng, started_at, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      username,
+      name,
+      area.city,
+      area.code,
+      area.label,
+      area.lat,
+      area.lng,
+      now,
+      endsAt,
+    );
+    sql.exec(`INSERT INTO room_hours (id, room, started_at, ends_at) VALUES (?, ?, ?, ?)`, id, id, now, endsAt);
+    sql.exec(`INSERT OR REPLACE INTO room_members (hour_id, username, joined_at, left_at) VALUES (?, ?, ?, NULL)`, id, username, now);
+    const room = this.#mine(username, now);
+    if (!room) throw new Error("public room place was not saved");
+    return { ok: true, room };
+  }
+
+  // ---- Private rooms (invite-only; no 10 km restriction; max 1 active private room per creator) ----
+
   canCreatePrivateRoom(username: string, now: number): CanCreatePrivateRoomResult {
     const active = this.ctx.storage.sql
-      .exec<{ id: string; ends_at: number }>(
-        `SELECT id, ends_at FROM private_rooms WHERE creator = ? AND ends_at > ? ORDER BY started_at DESC LIMIT 1`,
+      .exec<{ id: string; area_code: string; ends_at: number }>(
+        `SELECT id, area_code, ends_at FROM private_rooms WHERE creator = ? AND ends_at > ? ORDER BY started_at DESC LIMIT 1`,
         username,
         now,
       )
       .toArray()[0];
-    if (active) return { ok: false, reason: "already_open", endsAt: active.ends_at, existingRoomId: active.id as PrivateRoomId };
+    if (active) {
+      return {
+        ok: false,
+        reason: "already_open",
+        endsAt: active.ends_at,
+        city: cityForAreaCode(active.area_code),
+        existingRoomId: active.id as PrivateRoomId,
+      };
+    }
     const mine = this.#mine(username, now);
-    if (mine?.checkedOut) return { ok: false, reason: "checked_out", room: mine.name, endsAt: mine.endsAt };
+    if (mine?.checkedOut) {
+      return { ok: false, reason: "checked_out", room: mine.name, endsAt: mine.endsAt, city: mine.area.city };
+    }
     return { ok: true };
   }
 
-  /** Creates a private room, puts the creator and invitees on its allowlist, and enters the creator (Requirement 4, 6). */
   createPrivateRoom(
     username: string,
     name: string,
-    area: PrivateRoomArea,
+    area: RoomArea,
     invitees: string[],
     meetingId: string,
     now: number,
   ): CreatePrivateRoomResult {
     this.#forgetOldRooms(now);
-    const sql = this.ctx.storage.sql;
-    const active = sql
-      .exec<{ id: string; ends_at: number }>(
-        `SELECT id, ends_at FROM private_rooms WHERE creator = ? AND ends_at > ? ORDER BY started_at DESC LIMIT 1`,
-        username,
-        now,
-      )
-      .toArray()[0];
-    if (active) return { ok: false, reason: "already_open", endsAt: active.ends_at, existingRoomId: active.id as PrivateRoomId };
+    const check = this.canCreatePrivateRoom(username, now);
+    if (!check.ok) return check;
 
     const mine = this.#mine(username, now);
-    if (mine?.checkedOut) return { ok: false, reason: "checked_out", room: mine.name, endsAt: mine.endsAt };
     if (mine) this.leaveRoom(username, now);
-
     if (meetingId) this.saveMeeting(username, meetingId, now);
 
     const id: PrivateRoomId = `p_${username}_${now}`;
     const endsAt = roomEndsAt(now);
+    const sql = this.ctx.storage.sql;
     sql.exec(
       `INSERT INTO private_rooms (id, creator, name, area_code, area_label, lat, lng, started_at, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
@@ -205,7 +304,7 @@ export class Registry extends DurableObject<Env> {
     return { ok: true, room };
   }
 
-  /** Adds a username to an open private room's allowlist without moving anyone (Requirement 5.1, 5.2, 5.3). */
+  /** Adds a username to an open private room's allowlist without moving anyone. */
   allowInPrivateRoom(creator: string, roomId: string, rawUsername: string, now: number): AllowInPrivateRoomResult {
     if (!isPrivateRoomId(roomId)) {
       return { ok: false, reason: "not_found", message: "That private room does not exist." };
@@ -235,13 +334,36 @@ export class Registry extends DurableObject<Env> {
     return { ok: true, username };
   }
 
-  /** The room picker: each room's clock, head count and whether it takes new people; plus the caller's place. */
+  /** All currently open public and private rooms (no preloaded empty rooms), plus the caller's place. */
   roomsOverview(username: string, now: number): { rooms: RoomOverviewItem[]; mine: MyRoom | null } {
     this.#forgetOldRooms(now);
-    const fixedRooms: RoomOverviewItem[] = ROOM_KEYS.map((key) => {
-      const h = this.#currentHour(key, now);
-      return roomStatus(key, h ? h.ends_at : null, h ? this.#people(h.id) : 0, now, null);
+    const openPublic = this.ctx.storage.sql
+      .exec<{
+        id: string;
+        name: string;
+        city: string;
+        area_code: string;
+        area_label: string;
+        lat: number;
+        lng: number;
+        ends_at: number;
+      }>(
+        `SELECT id, name, city, area_code, area_label, lat, lng, ends_at FROM public_rooms WHERE ends_at > ? ORDER BY started_at ASC, id ASC`,
+        now,
+      )
+      .toArray();
+    const publicViews: RoomOverviewItem[] = openPublic.map((r) => {
+      const id = r.id as PublicRoomId;
+      const area: RoomArea = {
+        code: r.area_code,
+        label: r.area_label,
+        city: isCityId(r.city) ? r.city : cityForAreaCode(r.area_code),
+        lat: r.lat,
+        lng: r.lng,
+      };
+      return roomStatus(id, r.name, area, r.ends_at, this.#people(id), now, null);
     });
+
     const openPrivate = this.ctx.storage.sql
       .exec<{
         id: string;
@@ -262,18 +384,20 @@ export class Registry extends DurableObject<Env> {
       if (!this.#isAllowedInPrivateRoom(id, username)) {
         return { key: id, invitedOnly: true, creator: r.creator };
       }
-      const info: PrivateRoomInfo = {
-        id,
-        name: r.name,
-        creator: r.creator,
-        area: { code: r.area_code, label: r.area_label, lat: r.lat, lng: r.lng },
+      const area: RoomArea = {
+        code: r.area_code,
+        label: r.area_label,
+        city: cityForAreaCode(r.area_code),
+        lat: r.lat,
+        lng: r.lng,
       };
-      return roomStatus(id, r.ends_at, this.#people(id), now, info);
+      const info: PrivateRoomInfo = { id, name: r.name, creator: r.creator, area };
+      return roomStatus(id, r.name, area, r.ends_at, this.#people(id), now, info);
     });
-    return { rooms: [...fixedRooms, ...privateViews], mine: this.#mine(username, now) };
+    return { rooms: [...publicViews, ...privateViews], mine: this.#mine(username, now) };
   }
 
-  /** Takes a place in a fixed or private room (starting its hour if it is an empty fixed room). Leaves another room first if allowed. */
+  /** Takes a place in an open public or private room. Leaves another room first if allowed. */
   enterRoom(username: string, key: AnyRoomId, now: number): EnterRoomResult {
     const sql = this.ctx.storage.sql;
     if (isPrivateRoomId(key)) {
@@ -284,14 +408,17 @@ export class Registry extends DurableObject<Env> {
       }
       const mine = this.#mine(username, now);
       if (mine?.key === key) return { ok: true, room: mine };
-      if (mine?.checkedOut) return { ok: false, reason: "checked_out", reopensAt: mine.endsAt, room: mine.name };
-      const status = roomStatus(key, p.endsAt, this.#people(key), now, p.info);
+      if (mine?.checkedOut) {
+        return { ok: false, reason: "checked_out", reopensAt: mine.endsAt, room: mine.name, city: mine.area.city };
+      }
+      const status = roomStatus(key, p.info.name, p.info.area, p.endsAt, this.#people(key), now, p.info);
       if (!status.open) {
         return {
           ok: false,
           reason: status.why === "full" ? "full" : "last_call",
           reopensAt: status.reopensAt,
           room: status.name,
+          city: p.info.area.city,
         };
       }
       if (mine) this.leaveRoom(username, now);
@@ -301,25 +428,35 @@ export class Registry extends DurableObject<Env> {
       return { ok: true, room };
     }
 
-    const mine = this.#mine(username, now);
-    if (mine?.key === key) return { ok: true, room: mine };
-    if (mine?.checkedOut) return { ok: false, reason: "checked_out", reopensAt: mine.endsAt, room: mine.name };
-    const h = this.#currentHour(key, now);
-    const status = roomStatus(key, h ? h.ends_at : null, h ? this.#people(h.id) : 0, now);
-    if (!status.open) return { ok: false, reason: status.why === "full" ? "full" : "last_call", reopensAt: status.reopensAt, room: status.name };
-    if (mine) this.leaveRoom(username, now);
-    let hourId = h?.id;
-    if (!hourId) {
-      hourId = `${key}-${now}`;
-      sql.exec(`INSERT INTO room_hours (id, room, started_at, ends_at) VALUES (?, ?, ?, ?)`, hourId, key, now, roomEndsAt(now));
+    if (isPublicRoomId(key)) {
+      const pub = this.#publicRoom(key, now);
+      if (!pub) return { ok: false, reason: "not_found", reopensAt: null, room: key };
+      const mine = this.#mine(username, now);
+      if (mine?.key === key) return { ok: true, room: mine };
+      if (mine?.checkedOut) {
+        return { ok: false, reason: "checked_out", reopensAt: mine.endsAt, room: mine.name, city: mine.area.city };
+      }
+      const status = roomStatus(key, pub.name, pub.area, pub.endsAt, this.#people(key), now, null);
+      if (!status.open) {
+        return {
+          ok: false,
+          reason: status.why === "full" ? "full" : "last_call",
+          reopensAt: status.reopensAt,
+          room: status.name,
+          city: pub.area.city,
+        };
+      }
+      if (mine) this.leaveRoom(username, now);
+      sql.exec(`INSERT OR REPLACE INTO room_members (hour_id, username, joined_at, left_at) VALUES (?, ?, ?, NULL)`, key, username, now);
+      const room = this.#mine(username, now);
+      if (!room) throw new Error("public room place was not saved");
+      return { ok: true, room };
     }
-    sql.exec(`INSERT OR REPLACE INTO room_members (hour_id, username, joined_at, left_at) VALUES (?, ?, ?, NULL)`, hourId, username, now);
-    const room = this.#mine(username, now);
-    if (!room) throw new Error("room place was not saved");
-    return { ok: true, room };
+
+    return { ok: false, reason: "not_found", reopensAt: null, room: key };
   }
 
-  /** Leaves a room before checking out; the place frees up (Addendum A item 13). Checked-out places stay. */
+  /** Leaves a room before checking out; the place frees up. Checked-out places stay. */
   leaveRoom(username: string, now: number): boolean {
     const mine = this.#mine(username, now);
     if (!mine || mine.checkedOut) return false;
@@ -343,7 +480,6 @@ export class Registry extends DurableObject<Env> {
       .exec<{ at: number; username: string; text: string }>(`SELECT at, username, text FROM room_log WHERE hour_id = ? ORDER BY at, rowid`, room.hourId)
       .toArray()
       .map((r) => ({ at: r.at, who: r.username, text: r.text }));
-    // A shopper who has not checked out sees the share they would pay if they checked out now.
     const shareNowCents = memberShare(room.checkedOut ? this.#checkoutIndex(room.hourId, username) : checkedOut, room.checkedOut ? checkedOut : checkedOut + 1);
     return { room, members, checkedOut, shareNowCents, log };
   }
@@ -378,7 +514,7 @@ export class Registry extends DurableObject<Env> {
     return out;
   }
 
-  /** A finished line said by this shopper at their room's block party (shared log, user 2026-11-08). */
+  /** A finished line said by this shopper at their room's block party. */
   appendRoomLine(username: string, text: string, now: number): boolean {
     const mine = this.#mine(username, now);
     const clean = text.replace(/\s+/g, " ").trim().slice(0, 300);
@@ -390,8 +526,34 @@ export class Registry extends DurableObject<Env> {
     return true;
   }
 
-  #currentHour(key: RoomKey, now: number): { id: string; ends_at: number } | undefined {
-    return this.ctx.storage.sql.exec<{ id: string; ends_at: number }>(`SELECT id, ends_at FROM room_hours WHERE room = ? AND ends_at > ? ORDER BY started_at DESC LIMIT 1`, key, now).toArray()[0];
+  #publicRoom(id: PublicRoomId, now: number): { name: string; area: RoomArea; endsAt: number } | null {
+    const r = this.ctx.storage.sql
+      .exec<{
+        name: string;
+        city: string;
+        area_code: string;
+        area_label: string;
+        lat: number;
+        lng: number;
+        ends_at: number;
+      }>(
+        `SELECT name, city, area_code, area_label, lat, lng, ends_at FROM public_rooms WHERE id = ? AND ends_at > ? LIMIT 1`,
+        id,
+        now,
+      )
+      .toArray()[0];
+    if (!r) return null;
+    return {
+      name: r.name,
+      area: {
+        code: r.area_code,
+        label: r.area_label,
+        city: isCityId(r.city) ? r.city : cityForAreaCode(r.area_code),
+        lat: r.lat,
+        lng: r.lng,
+      },
+      endsAt: r.ends_at,
+    };
   }
 
   #privateRoom(id: PrivateRoomId, now: number): { info: PrivateRoomInfo; endsAt: number } | null {
@@ -417,7 +579,13 @@ export class Registry extends DurableObject<Env> {
         id: r.id as PrivateRoomId,
         name: r.name,
         creator: r.creator,
-        area: { code: r.area_code, label: r.area_label, lat: r.lat, lng: r.lng },
+        area: {
+          code: r.area_code,
+          label: r.area_label,
+          city: cityForAreaCode(r.area_code),
+          lat: r.lat,
+          lng: r.lng,
+        },
       },
       endsAt: r.ends_at,
     };
@@ -444,10 +612,14 @@ export class Registry extends DurableObject<Env> {
       )
       .toArray()[0];
     if (!r) return null;
-    if (isRoomKey(r.room)) {
+    if (isPublicRoomId(r.room)) {
+      const pub = this.#publicRoom(r.room, now);
+      if (!pub) return null;
       return {
         key: r.room,
-        name: roomName(r.room),
+        kind: "public",
+        name: pub.name,
+        area: pub.area,
         hourId: r.id,
         endsAt: r.ends_at,
         checkedOut: r.checked_out_at !== null,
@@ -459,7 +631,9 @@ export class Registry extends DurableObject<Env> {
       if (!p) return null;
       return {
         key: r.room,
+        kind: "private",
         name: p.info.name,
+        area: p.info.area,
         hourId: r.id,
         endsAt: r.ends_at,
         checkedOut: r.checked_out_at !== null,
@@ -473,7 +647,6 @@ export class Registry extends DurableObject<Env> {
     return this.ctx.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM room_members WHERE hour_id = ? AND checked_out_at IS NOT NULL`, hourId).one().n;
   }
 
-  /** 0-based order of the shopper's checkout in the hour; the first take the leftover cents of the split. */
   #checkoutIndex(hourId: string, username: string): number {
     const names = this.ctx.storage.sql
       .exec<{ username: string }>(`SELECT username FROM room_members WHERE hour_id = ? AND checked_out_at IS NOT NULL ORDER BY checked_out_at, username`, hourId)
@@ -488,6 +661,7 @@ export class Registry extends DurableObject<Env> {
     const old = now - ORDER_RETENTION_MS;
     sql.exec(`DELETE FROM room_members WHERE hour_id IN (SELECT id FROM room_hours WHERE ends_at < ?)`, old);
     sql.exec(`DELETE FROM room_hours WHERE ends_at < ?`, old);
+    sql.exec(`DELETE FROM public_rooms WHERE ends_at < ?`, old);
     sql.exec(`DELETE FROM private_room_allowed WHERE room_id IN (SELECT id FROM private_rooms WHERE ends_at < ?)`, old);
     sql.exec(`DELETE FROM private_rooms WHERE ends_at < ?`, old);
   }

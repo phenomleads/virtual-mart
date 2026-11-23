@@ -13,7 +13,7 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 
-const BASE = process.env.BASE ?? "https://virtual-mart.phenomleads.workers.dev";
+const BASE = process.env.BASE ?? "https://virtual-mart.phenomleads.com";
 const env = Object.fromEntries(
   readFileSync(".env.local", "utf8")
     .split("\n")

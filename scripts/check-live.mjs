@@ -4,7 +4,7 @@
 // Usage: node scripts/check-live.mjs [base url]   Exit 0 = live matches, 1 = still old after retries.
 import { readFileSync } from "node:fs";
 
-const base = process.argv[2] ?? "https://virtual-mart.phenomleads.workers.dev";
+const base = process.argv[2] ?? "https://virtual-mart.phenomleads.com";
 const bundle = (html) => html.match(/assets\/index-[^"]+\.js/)?.[0] ?? null;
 const local = bundle(readFileSync("dist/client/index.html", "utf8"));
 if (!local) {

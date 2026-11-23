@@ -5,8 +5,8 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { longDate, type Product } from "../../shared/catalog";
 import { formatDollars } from "../../shared/money";
-import { torontoTime } from "../../shared/orders";
-import { HST_PERCENT, unitPriceCents } from "../../shared/pricing";
+import { cityTime } from "../../shared/orders";
+import { TAX_PERCENT, unitPriceCents } from "../../shared/pricing";
 import { minutesLeftText, ROOM_MAX_PEOPLE, type RoomDetail } from "../../shared/rooms";
 import { BLOCK_PARTY_DEFAULT_MIC_TEXT, MIC_BUSY_HINT } from "../audio/mic-device";
 import type { PttKey } from "../push-to-talk/ptt-machine";
@@ -122,6 +122,9 @@ export function TalkPanel({ snap, room, session }: { snap: StoreSnapshot; room: 
                 </option>
               ))}
             </select>
+            <Link to="/setup" search={{ next: "store" }} className="test-mic-link">
+              Test microphone
+            </Link>
             {talkingNow && <p className="hearing">{MIC_BUSY_HINT}</p>}
             {!session.room.canChooseMic && <p className="hearing">{BLOCK_PARTY_DEFAULT_MIC_TEXT}</p>}
           </div>
@@ -189,8 +192,9 @@ function RoomTalk({ room, detail, clock }: { room: RoomSnapshot; detail: RoomDet
   if (!detail)
     return (
       <div>
-        <a
-          href="/dashboard?focus=rooms"
+        <Link
+          to="/dashboard"
+          search={{ focus: "rooms" }}
           className="go-dash-btn"
           onFocus={() => {
             linkFocused.current = true;
@@ -200,7 +204,7 @@ function RoomTalk({ room, detail, clock }: { room: RoomSnapshot; detail: RoomDet
           }}
         >
           Go to dashboard to select or create a room<span aria-hidden="true"> →</span>
-        </a>
+        </Link>
         <p className="hearing">
           You are not in a neighborhood room. Each room has its own block party, and neighbors in a room share one $10.00 delivery. Choose a room on your <Link to="/dashboard">dashboard</Link>.
         </p>
@@ -211,7 +215,7 @@ function RoomTalk({ room, detail, clock }: { room: RoomSnapshot; detail: RoomDet
   return (
     <div>
       <h3 className="room-head">
-        {r.name}: {minutesLeftText(r.endsAt, clock)}, ends at {torontoTime(r.endsAt)}
+        {r.name}: {minutesLeftText(r.endsAt, clock)}, ends at {cityTime(r.endsAt, r.area.city)}
       </h3>
       <p className="hearing">{status}</p>
       <ul className="members" aria-label={`People in ${r.name}`}>
@@ -271,6 +275,15 @@ export function ProductPanel({ snap, session }: { snap: StoreSnapshot; session: 
           <input id="product-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" placeholder="for example: tomatoes" />
           <button type="submit" className="gold-btn">
             Search
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              session.search("");
+            }}
+          >
+            Show all
           </button>
         </div>
       </form>
@@ -375,6 +388,7 @@ function ProductCard({ p, allergies, inCart, onAdd }: { p: Product; allergies: r
         </p>
       </div>
       <p className="tags">
+        {inCart > 0 && <span className="tag in-cart">{inCart} in cart</span>}
         {p.couponCents > 0 && (
           <span className="tag coupon">
             <span aria-hidden="true">🏷 </span>Coupon: save {formatDollars(p.couponCents)}
@@ -394,9 +408,9 @@ function ProductCard({ p, allergies, inCart, onAdd }: { p: Product; allergies: r
           </span>
         ))}
       </p>
-      {/* The visible words come first in the name (WCAG 2.5.3), so "click Add to cart" works in voice control. */}
-      <button type="button" className="add-btn" onClick={onAdd} aria-label={`${inCart ? `Add 1 more (${inCart} in cart)` : "Add to cart"}: ${p.shortName}`}>
-        {inCart ? `Add 1 more (${inCart} in cart)` : "Add to cart"}
+      {/* The visible words come first in the name (WCAG 2.5.3) and stay stable on click so VoiceOver announces the live cart status instead of re-reading a changed button label. */}
+      <button type="button" className="add-btn" onClick={onAdd} aria-label={`Add to cart: ${p.shortName}`}>
+        Add to cart
       </button>
     </li>
   );
@@ -508,7 +522,7 @@ export function CartPanel({ snap, session }: { snap: StoreSnapshot; session: Sto
             <span className="saved">−{formatDollars(cart?.savingsCents ?? 0)}</span>
           </>
         )}
-        <span>Ontario HST {HST_PERCENT}%</span>
+        <span>Tax ({TAX_PERCENT}%)</span>
         <span>{formatDollars(cart?.taxCents ?? 0)}</span>
         <span className="big">Total</span>
         <span className="big">{formatDollars(cart?.withTaxCents ?? 0)}</span>

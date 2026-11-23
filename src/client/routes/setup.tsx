@@ -1,19 +1,25 @@
 // Setup_Page view. The logic lives in SetupFlow. Every action is a button the shopper chooses; focus
 // starts on h1 on first mount (Requirement 20.1) and moves to the button that matters next after the first
 // step change (Requirement 20.2).
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { MIC_BUSY_HINT } from "../audio/mic-device";
 import { SetupFlow, type CheckState, type HearPhase, type SetupStep } from "../setup/setup-flow";
+import { setupPass } from "../setup/setup-pass";
 import { StatusAnnouncer } from "../status/StatusAnnouncer";
 import { ThemeToggle } from "../ThemeToggle";
 import { usePageHeading } from "../use-page-heading";
 
 export const Route = createFileRoute("/setup")({
-  validateSearch: (s: Record<string, unknown>): { reason?: "mic-lost" } => (s.reason === "mic-lost" ? { reason: "mic-lost" } : {}),
+  validateSearch: (s: Record<string, unknown>): { reason?: "mic-lost"; next?: "dashboard" | "store" } => ({
+    ...(s.reason === "mic-lost" ? { reason: "mic-lost" as const } : {}),
+    ...(s.next === "dashboard" || s.next === "store" ? { next: s.next } : {}),
+  }),
   beforeLoad: async () => {
-    if (!(await api.session()).ok) throw redirect({ to: "/login" });
+    const session = await api.session();
+    if (!session.ok) throw redirect({ to: "/login" });
+    return { username: session.username };
   },
   component: SetupPage,
 });
@@ -34,20 +40,23 @@ const PHASE_TEXT: Record<HearPhase, string> = {
 };
 
 function SetupPage() {
-  const { reason } = Route.useSearch();
-  const [flow] = useState(() => new SetupFlow());
+  const { username } = Route.useRouteContext();
+  const { reason, next } = Route.useSearch();
+  const [flow] = useState(() => new SetupFlow(username));
   useEffect(() => {
     void flow.begin(reason);
     return () => flow.dispose();
   }, [flow, reason]);
-  return <SetupView flow={flow} reason={reason} />;
+  return <SetupView flow={flow} username={username} reason={reason} next={next} />;
 }
 
-function SetupView({ flow, reason }: { flow: SetupFlow; reason?: "mic-lost" | undefined }) {
+function SetupView({ flow, username, reason, next }: { flow: SetupFlow; username: string; reason?: "mic-lost" | undefined; next?: "dashboard" | "store" | undefined }) {
   const snap = useSyncExternalStore(flow.subscribe, flow.getSnapshot);
   const navigate = useNavigate();
   const heading = usePageHeading("Microphone check - Virtual Mart");
   const primary = useRef<HTMLButtonElement>(null);
+  const toDashboard = next === "dashboard";
+  const canReturn = reason !== "mic-lost" && setupPass.passed(username);
 
   const { step, hearPhase, played } = snap;
   const prev = useRef({ step, hearPhase, played });
@@ -62,8 +71,8 @@ function SetupView({ flow, reason }: { flow: SetupFlow; reason?: "mic-lost" | un
     if (hearPhase !== "playing") primary.current?.focus();
   }, [step, hearPhase, played]);
 
-  const enterStore = () => {
-    if (flow.confirmHeard()) void navigate({ to: "/" });
+  const finishSetup = () => {
+    if (flow.confirmHeard()) void navigate({ to: toDashboard ? "/dashboard" : "/" });
   };
 
   const recordingNow = hearPhase === "recording";
@@ -77,6 +86,14 @@ function SetupView({ flow, reason }: { flow: SetupFlow; reason?: "mic-lost" | un
         </h1>
         <ThemeToggle announcer={flow.announcer} />
       </header>
+      {canReturn && (
+        <p>
+          <Link to={toDashboard ? "/dashboard" : "/"}>
+            <span aria-hidden="true">← </span>
+            {toDashboard ? "Back to dashboard" : "Back to the store"}
+          </Link>
+        </p>
+      )}
       {reason === "mic-lost" && snap.step === "mic" && (
         <p className="problem">
           <strong>Microphone permission changed:</strong> Your microphone permission was turned off while you were in the store. Turn it back on and check your microphone to return to shopping.
@@ -139,8 +156,8 @@ function SetupView({ flow, reason }: { flow: SetupFlow; reason?: "mic-lost" | un
               <button ref={played ? undefined : primary} type="button" className={played ? "secondary" : undefined} onClick={() => flow.replay()} disabled={hearPhase === "playing"}>
                 {played ? "Play my recording again" : "Play my recording"}
               </button>{" "}
-              <button ref={played ? primary : undefined} type="button" className={played ? undefined : "secondary"} onClick={enterStore} disabled={!played || hearPhase === "playing"}>
-                I heard my voice: enter the store
+              <button ref={played ? primary : undefined} type="button" className={played ? undefined : "secondary"} onClick={finishSetup} disabled={!played || hearPhase === "playing"}>
+                {toDashboard ? "I heard my voice: go to dashboard" : "I heard my voice: enter the store"}
               </button>{" "}
               <button type="button" className="secondary" onClick={() => flow.startRecording()} disabled={hearPhase === "playing"}>
                 Record again

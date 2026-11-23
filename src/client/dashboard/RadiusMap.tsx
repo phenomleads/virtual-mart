@@ -20,7 +20,7 @@ export function RadiusMap({ area }: { area: PrivateRoomArea }) {
   const uid = useId();
   const titleId = `${uid}-title`;
   const descId = `${uid}-desc`;
-  const region = /^\d/.test(area.code) ? "California" : "Ontario";
+  const region = area.city === "san-francisco" ? "San Francisco, California" : "Toronto, Ontario";
   const center = { lat: area.lat, lon: area.lng };
   const kmPerDegLon = KM_PER_DEG_LAT * Math.cos((area.lat * Math.PI) / 180);
 
@@ -78,7 +78,7 @@ export function RadiusMap({ area }: { area: PrivateRoomArea }) {
         fontWeight="700"
         fill="var(--d-text)"
       >
-        {area.label}
+        {area.code}
       </text>
       {/* Scale bar: 0, 5 and 10 km (50 px = 5 km, 100 px = 10 km) */}
       <g transform="translate(18, 224)">

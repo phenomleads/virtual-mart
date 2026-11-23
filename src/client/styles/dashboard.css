@@ -16,6 +16,9 @@
   border-radius: 20px;
   padding: 14px 22px;
 }
+.dash-brand {
+  max-width: 680px;
+}
 .dash-brand h1 {
   font-size: 40px;
   color: var(--d-gold);
@@ -33,14 +36,51 @@
   align-items: center;
   gap: 12px;
 }
+.account-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
 .stage .new-order-btn {
-  font-size: 30px;
+  font-size: 26px;
   font-weight: 800;
-  padding: 18px 32px;
+  padding: 14px 24px;
   border-radius: 18px;
   border: 3px solid var(--d-gold-edge);
   background: var(--d-gold);
   color: var(--d-on-gold);
+  white-space: nowrap;
+}
+
+/* City switcher and unified Start a room form */
+.stage fieldset.city-tabs {
+  border: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.stage .city-btn {
+  font-size: 21px;
+  font-weight: 800;
+  padding: 10px 14px;
+  color: var(--d-muted);
+}
+.stage .city-btn.active {
+  background: var(--d-gold);
+  border-color: var(--d-gold-edge);
+  color: var(--d-on-gold);
+}
+.room-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip.kind {
+  color: var(--d-muted);
+  background: var(--d-panel-2);
+  border-color: var(--d-edge);
 }
 
 /* Rooms: a 2-column grid of cards; rows size to max-content so cards never overlap, scrolling when needed */
@@ -126,7 +166,8 @@
   font-weight: 700;
   color: var(--d-text);
 }
-.stage .private-form input {
+.stage .private-form input,
+.stage .private-form select {
   min-width: 0;
   width: 100%;
   font-size: 19px;
@@ -135,6 +176,20 @@
   border-radius: 10px;
   background: var(--d-input);
   color: var(--d-text);
+}
+.room-type-fieldset {
+  padding: 8px 10px;
+}
+.room-type-fieldset legend {
+  font-size: 18px;
+}
+.room-type-radios {
+  display: grid;
+  gap: 4px;
+}
+.room-type-radios .choice {
+  font-size: 17px;
+  font-weight: 400;
 }
 .private-form-actions {
   grid-column: 1 / 3;

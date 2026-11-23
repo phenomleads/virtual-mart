@@ -1,6 +1,6 @@
 // Status_Announcer store: holds the text for the single live region (StatusAnnouncer.tsx) and applies
 // the quiet rules from announcer-state.ts.
-import { ANNOUNCER_START, quietEnd, quietStart, stageChanged, type AnnouncerState, type AnnouncerStep } from "./announcer-state";
+import { ANNOUNCER_START, quietClear, quietEnd, quietStart, stageChanged, type AnnouncerState, type AnnouncerStep } from "./announcer-state";
 
 export class Announcer {
   #state: AnnouncerState = ANNOUNCER_START;
@@ -25,6 +25,9 @@ export class Announcer {
   }
   endQuiet(cartLine: string | null): void {
     this.#apply(quietEnd(this.#state, cartLine));
+  }
+  clearQuiet(): void {
+    this.#apply(quietClear(this.#state));
   }
   /** Things the shopper must hear now, outside the store assistant flow (errors, page changes). */
   say(text: string): void {

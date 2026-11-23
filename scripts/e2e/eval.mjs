@@ -3,7 +3,7 @@
 // 10 cases x REPEATS; target 30/30 (D12, D16). Each case checks behaviour, not wording.
 // Usage: SITE_PASSWORD=... node scripts/e2e/eval.mjs [username] [repeats]
 // Uses real models (costs about a cent per run). Leaves the eval shopper's cart empty at the end.
-const BASE = process.env.BASE ?? "https://virtual-mart.phenomleads.workers.dev";
+const BASE = process.env.BASE ?? "https://virtual-mart.phenomleads.com";
 const user = process.argv[2] ?? "evaluser1";
 const REPEATS = Number(process.argv[3] ?? 3);
 const TURN_TIMEOUT_MS = 30_000;

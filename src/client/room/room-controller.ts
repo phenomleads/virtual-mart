@@ -19,6 +19,8 @@ import { CHOSEN_MIC_MISSING_TEXT, chooseMic, chosenMic } from "../audio/mic-devi
 import { MicQueue } from "./mic-queue";
 
 export const ROOM_IDLE_MS = 10 * 60 * 1000;
+/** Leave RealtimeKit shortly after J release so the mic stops and voice minutes stop accruing. */
+export const ROOM_AFTER_RELEASE_MS = 2_000;
 const MAX_LOG_LINES = 120;
 /** A server removal this close to the room's end is the end-of-hour removal. */
 const END_GRACE_MS = 30_000;
@@ -38,6 +40,8 @@ export type RoomEvents = {
   onOwnLine: (text: string) => void;
   /** Someone joined, left or checked out: the room's member list may have changed. */
   onRoomChanged: () => void;
+  /** Post-release leave finished and WebRTC released the microphone (Option 2B). */
+  onAfterReleaseLeave?: () => void;
 };
 
 let audioElementsDefined = false;
@@ -54,7 +58,10 @@ export class RoomController {
   #meeting: Meeting | null = null;
   #audio: (HTMLElement & { meeting?: Meeting }) | null = null;
   #holding = false;
+  #disposed = false;
   #mic: MicQueue | null = null;
+  /** The chosen mic deviceId already applied to this meeting (`undefined` = SDK default not changed). */
+  #appliedMicId: string | null | undefined = undefined;
   #lineSeq = 0;
   /** Bumped by each join and each leave; a join that sees a newer value stops. */
   #joinGen = 0;
@@ -113,25 +120,34 @@ export class RoomController {
           isOn: () => m.self.audioEnabled,
           enable: async () => {
             const id = chosenMic();
-            try {
-              const devices = await m.self.getAudioDevices();
-              if (id) {
-                const found = devices.find((d) => d.deviceId === id);
-                if (found) await m.self.setDevice(found);
-                else {
+            // Only query devices and call setDevice when the shopper chose a non-default mic or changed it;
+            // calling setDevice on every J press triggers an unnecessary getUserMedia cycle.
+            if (id !== this.#appliedMicId && (id !== null || this.#appliedMicId !== undefined)) {
+              try {
+                const devices = await m.self.getAudioDevices();
+                if (id) {
+                  const found = devices.find((d) => d.deviceId === id);
+                  if (found) {
+                    await m.self.setDevice(found);
+                    this.#appliedMicId = id;
+                  } else {
+                    chooseMic(null);
+                    const fallback = devices.find((d) => d.deviceId === "default") ?? devices[0];
+                    if (fallback) await m.self.setDevice(fallback);
+                    this.#appliedMicId = null;
+                    this.#events.onProblem(CHOSEN_MIC_MISSING_TEXT);
+                  }
+                } else {
+                  const defaultDev = devices.find((d) => d.deviceId === "default") ?? devices[0];
+                  if (defaultDev) await m.self.setDevice(defaultDev);
+                  this.#appliedMicId = null;
+                }
+              } catch {
+                if (id) {
                   chooseMic(null);
-                  const fallback = devices.find((d) => d.deviceId === "default") ?? devices[0];
-                  if (fallback) await m.self.setDevice(fallback);
+                  this.#appliedMicId = null;
                   this.#events.onProblem(CHOSEN_MIC_MISSING_TEXT);
                 }
-              } else {
-                const defaultDev = devices.find((d) => d.deviceId === "default") ?? devices[0];
-                if (defaultDev) await m.self.setDevice(defaultDev);
-              }
-            } catch {
-              if (id) {
-                chooseMic(null);
-                this.#events.onProblem(CHOSEN_MIC_MISSING_TEXT);
               }
             }
             await m.self.enableAudio();
@@ -163,24 +179,41 @@ export class RoomController {
     }
   }
 
+  /** Cancel the post-release leave timer when J is pressed again before it fires. */
+  cancelPendingLeave(): void {
+    this.#timers.clear("room-release-leave");
+  }
+
   /** J held and the "block party enabled" cue has finished: mic on and hear the room. */
   hold(): void {
     if (!this.#meeting) return;
     this.#holding = true;
     this.#timers.clear("room-idle");
+    this.#timers.clear("room-release-leave");
     this.#setHearing(true);
     this.#update({ talking: true });
     void this.#syncMic();
   }
 
-  /** J released: mic off and hear nothing. */
+  /** J released: mic off and hear nothing, then leave RealtimeKit shortly after so the mic releases cleanly. */
   release(): void {
     if (!this.#holding) return;
     this.#holding = false;
     this.#setHearing(false);
     this.#update({ talking: false });
     void this.#syncMic();
-    if (this.#meeting) this.#resetIdle();
+    if (this.#meeting) {
+      this.#resetIdle();
+      // cost-cap: ROOM_AFTER_RELEASE_MS (2 s), one-shot; leaves RealtimeKit after J release so the mic
+      // track stops, voice minutes stop accruing, and post-leave cues speak once WebRTC releases CoreAudio.
+      // Cleared in cancelPendingLeave(), hold() and leave().
+      this.#timers.once("room-release-leave", ROOM_AFTER_RELEASE_MS, () => {
+        void this.leave().then(() => {
+          if (!this.#disposed && !this.#holding) this.#events.onAfterReleaseLeave?.();
+          return undefined;
+        });
+      });
+    }
   }
 
   /** Leaves the voice chat. `capMessage` is set when a cap ended the visit (spoken and shown by the store). */
@@ -193,6 +226,7 @@ export class RoomController {
     this.#room = null;
     this.#holding = false;
     this.#mic = null;
+    this.#appliedMicId = undefined;
     if (this.#audio) {
       this.#audio.remove();
       this.#audio = null;
@@ -239,6 +273,7 @@ export class RoomController {
   }
 
   dispose(): void {
+    this.#disposed = true;
     void this.leave();
     this.#listeners.clear();
   }

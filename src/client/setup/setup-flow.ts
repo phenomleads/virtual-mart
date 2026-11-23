@@ -38,6 +38,7 @@ const LOUD_LEVEL = 0.08;
 export class SetupFlow {
   readonly platform: Platform = detectPlatform();
   readonly announcer = new Announcer();
+  readonly #username: string;
   #snap: SetupSnapshot = {
     step: "mic",
     hearPhase: "ready",
@@ -64,6 +65,10 @@ export class SetupFlow {
   /** Automatic microphone re-checks in the current series (MAX_MIC_RETRIES). */
   #retries = 0;
 
+  constructor(username: string) {
+    this.#username = username;
+  }
+
   subscribe = (fn: () => void): (() => void) => {
     this.#listeners.add(fn);
     return () => this.#listeners.delete(fn);
@@ -72,7 +77,7 @@ export class SetupFlow {
 
   async begin(reason?: "mic-lost"): Promise<void> {
     this.#disposed = false;
-    setupPass.clear(); // the store needs a pass from this visit
+    if (reason === "mic-lost") setupPass.clear(this.#username);
     void this.#refreshMics();
     this.#unwatchMics?.();
     this.#unwatchMics = onMicsChanged(() => void this.#refreshMics());
@@ -217,7 +222,7 @@ export class SetupFlow {
     stopSpeaking();
     this.#mark("hear", "pass");
     this.#releaseMic(); // the store page opens its own microphone
-    setupPass.record();
+    setupPass.record(this.#username);
     return true;
   }
 

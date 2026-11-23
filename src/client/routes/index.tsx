@@ -2,7 +2,7 @@
 // The top bar has the way back to the dashboard (sign-out and credits are on the dashboard, user 2026-11-09).
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { torontoTime } from "../../shared/orders";
+import { cityTime } from "../../shared/orders";
 import { minutesLeftText } from "../../shared/rooms";
 import { api } from "../api";
 import { micPermission } from "../setup/mic-check";
@@ -20,7 +20,10 @@ export const Route = createFileRoute("/")({
   beforeLoad: async () => {
     const session = await api.session();
     if (!session.ok) throw redirect({ to: "/login" });
-    if (!setupPass.passed() || (await micPermission()) === "denied") throw redirect({ to: "/setup" });
+    const perm = await micPermission();
+    if (perm === "denied" || perm === "prompt" || !setupPass.passed(session.username)) {
+      throw redirect({ to: "/setup" });
+    }
     return { username: session.username };
   },
   component: StorePage,
@@ -34,7 +37,7 @@ function StorePage() {
   const [session] = useState(
     () =>
       new StoreSession(username, ptt ?? "hold", () => {
-        setupPass.clear();
+        setupPass.clear(username);
         void navigate({ to: "/setup", search: { reason: "mic-lost" } });
       }),
   );
@@ -43,10 +46,16 @@ function StorePage() {
     return () => session.dispose();
   }, [session]);
 
-  return <StoreView session={session} />;
+  const signOut = async () => {
+    session.dispose();
+    await api.logout();
+    await navigate({ to: "/login" });
+  };
+
+  return <StoreView session={session} username={username} onSignOut={() => void signOut()} />;
 }
 
-function StoreView({ session }: { session: StoreSession }) {
+function StoreView({ session, username, onSignOut }: { session: StoreSession; username: string; onSignOut: () => void }) {
   const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const room = useSyncExternalStore(session.room.subscribe, session.room.getSnapshot);
   const heading = usePageHeading("Store - Virtual Mart");
@@ -60,7 +69,7 @@ function StoreView({ session }: { session: StoreSession }) {
       <h1 ref={heading} tabIndex={-1} className="visually-hidden">
         Virtual Mart
       </h1>
-      {/* Top bar above everything (user, 2026-11-09): back to the dashboard, the shopper's room and its clock. */}
+      {/* Top bar above everything: back to the dashboard, the shopper's room and its clock, theme toggle, username and sign out. */}
       <header className="store-top">
         <Link to="/dashboard" className="back-btn">
           <span aria-hidden="true">← </span>Dashboard
@@ -69,13 +78,21 @@ function StoreView({ session }: { session: StoreSession }) {
           {myRoom ? (
             <>
               <span aria-hidden="true">🏡 </span>
-              <strong>{myRoom.name}</strong>: {minutesLeftText(myRoom.endsAt, snap.clock)}, ends at {torontoTime(myRoom.endsAt)}
+              <strong>{myRoom.name}</strong>: {minutesLeftText(myRoom.endsAt, snap.clock)}, ends at {cityTime(myRoom.endsAt, myRoom.area.city)}
             </>
           ) : (
             "Not in a neighborhood room. Choose one on your dashboard to share a delivery and talk with neighbors."
           )}
         </p>
-        <ThemeToggle announcer={session.announcer} onThemeChange={(t) => session.syncTheme(t)} />
+        <div className="top-account">
+          <ThemeToggle announcer={session.announcer} onThemeChange={(t) => session.syncTheme(t)} />
+          <span className="signed-in-as">
+            Signed in as <strong>{username}</strong>
+          </span>
+          <button type="button" className="signout-btn" onClick={onSignOut}>
+            Sign out
+          </button>
+        </div>
       </header>
       <TalkPanel snap={snap} room={room} session={session} />
       {snap.screen === "store" && (

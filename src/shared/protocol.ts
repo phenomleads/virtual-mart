@@ -24,9 +24,10 @@ export type ClientMessage = z.infer<typeof ClientMessage>;
 export type CartLineView = { productId: string; name: string; shortName: string; brand: string; sizeText: string; unit: string; image: string | null; quantity: number; priceCents: number; unitPriceCents: number; savedCents: number; lineTotalCents: number };
 /** totalCents is items after coupons; taxCents is HST on it; withTaxCents is what the items cost. */
 export type CartView = { lines: CartLineView[]; itemCount: number; subtotalCents: number; savingsCents: number; totalCents: number; taxCents: number; withTaxCents: number; statusLine: string };
+export type ConversationLine = { role: "shopper" | "assistant"; text: string };
 
 export type ServerMessage =
-  | { type: "vm_state"; cart: CartView; allergies: Allergen[] | null; question: string | null }
+  | { type: "vm_state"; cart: CartView; allergies: Allergen[] | null; question: string | null; conversation?: ConversationLine[] }
   /** Everything said during one F hold, sent back so the page submits it as one turn (hold mode, D36). */
   | { type: "vm_utterance"; text: string }
   | { type: "vm_turn"; heard: string; reply: string; model: string; shown: Product[] }

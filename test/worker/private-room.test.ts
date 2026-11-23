@@ -1,10 +1,8 @@
+// Worker route tests for unified Public and Private rooms (Toronto & San Francisco).
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  AREA_CODE_REFUSAL,
-  AREA_REGION_REFUSAL,
-} from "../../src/shared/area-code";
-import {
+  CURATED_AREA_REFUSAL,
   isInvitedOnlyRoom,
   ROOM_INVITEES_REFUSAL,
   ROOM_MEETING_FAILED_REFUSAL,
@@ -44,9 +42,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("private rooms (Phase 3 F1, Requirements 4-9)", () => {
-  it("each private room route answers 401 without a session", async () => {
-    const c1 = await apiPost("/api/rooms/private", { name: "Ana Room", areaCode: "M5V 2T6", invitees: [] });
+describe("public and private room routes (Toronto & San Francisco)", () => {
+  it("each room create/allow route answers 401 without a session", async () => {
+    const c0 = await apiPost("/api/rooms/public", { areaCode: "M5V" });
+    expect(c0.status).toBe(401);
+    await c0.text();
+
+    const c1 = await apiPost("/api/rooms/private", { name: "Ana Room", areaCode: "M5V", invitees: [] });
     expect(c1.status).toBe(401);
     await c1.text();
 
@@ -55,20 +57,20 @@ describe("private rooms (Phase 3 F1, Requirements 4-9)", () => {
     await c2.text();
   });
 
-  it("validates room name, area code, supported region, and max 4 invitees with exact field and message", async () => {
+  it("validates curated area codes, room names, and max 4 invitees", async () => {
     const cookie = await signIn("valuser1");
 
-    const badName = await apiPost("/api/rooms/private", { name: "ab", areaCode: "M5V 2T6", invitees: [] }, cookie);
+    const badPub = await apiPost("/api/rooms/public", { areaCode: "H2X" }, cookie);
+    expect(badPub.status).toBe(400);
+    expect(await badPub.json()).toEqual({ ok: false, field: "areaCode", message: CURATED_AREA_REFUSAL });
+
+    const badName = await apiPost("/api/rooms/private", { name: "ab", areaCode: "M5V", invitees: [] }, cookie);
     expect(badName.status).toBe(400);
     expect(await badName.json()).toEqual({ ok: false, field: "name", message: ROOM_NAME_REFUSAL });
 
-    const badCode = await apiPost("/api/rooms/private", { name: "Sunny Room", areaCode: "W1A 1A1", invitees: [] }, cookie);
+    const badCode = await apiPost("/api/rooms/private", { name: "Sunny Room", areaCode: "W1A", invitees: [] }, cookie);
     expect(badCode.status).toBe(400);
-    expect(await badCode.json()).toEqual({ ok: false, field: "areaCode", message: AREA_CODE_REFUSAL });
-
-    const outRegion = await apiPost("/api/rooms/private", { name: "Sunny Room", areaCode: "H2X 1Y4", invitees: [] }, cookie);
-    expect(outRegion.status).toBe(400);
-    expect(await outRegion.json()).toEqual({ ok: false, field: "areaCode", message: AREA_REGION_REFUSAL });
+    expect(await badCode.json()).toEqual({ ok: false, field: "areaCode", message: CURATED_AREA_REFUSAL });
 
     const tooMany = await apiPost(
       "/api/rooms/private",
@@ -89,7 +91,7 @@ describe("private rooms (Phase 3 F1, Requirements 4-9)", () => {
       new Response(JSON.stringify({ success: false, errors: ["boom"] }), { status: 500 }),
     );
 
-    const res = await apiPost("/api/rooms/private", { name: "Fail Room", areaCode: "M5V 2T6", invitees: [] }, cookie);
+    const res = await apiPost("/api/rooms/public", { areaCode: "94103" }, cookie);
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ ok: false, field: null, message: ROOM_MEETING_FAILED_REFUSAL });
 
@@ -98,7 +100,7 @@ describe("private rooms (Phase 3 F1, Requirements 4-9)", () => {
     expect(overview.mine).toBeNull();
   });
 
-  it("creates a private room, refuses a second while open, enforces invite-only view and entry, and moves no one on allow", async () => {
+  it("enforces 10 km duplicate guard on public rooms while leaving private rooms unrestricted", async () => {
     const anaCookie = await signIn("anashop1");
     const bobCookie = await signIn("bobshop1");
     const carlCookie = await signIn("carlshop1");
@@ -106,109 +108,98 @@ describe("private rooms (Phase 3 F1, Requirements 4-9)", () => {
     let meetingCalls = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
       meetingCalls += 1;
-      return new Response(JSON.stringify({ success: true, data: { id: `mtg-ana-${meetingCalls}` } }), {
+      return new Response(JSON.stringify({ success: true, data: { id: `mtg-call-${meetingCalls}` } }), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
     });
 
-    // Ana creates a private room inviting Bob (Carl is not invited).
-    const createRes = await apiPost(
-      "/api/rooms/private",
-      { name: "Ana Family", areaCode: "m4s1c3", invitees: ["bobshop1"] },
-      anaCookie,
-    );
-    expect(createRes.status).toBe(200);
-    const created = (await createRes.json()) as {
-      ok: true;
-      room: { key: string; name: string; privateRoom: { area: { code: string; label: string } } };
-    };
-    expect(created.ok).toBe(true);
-    expect(created.room.name).toBe("Ana Family");
-    expect(created.room.privateRoom.area).toMatchObject({ code: "M4S", label: "M4S 1C3" });
-    expect(meetingCalls).toBe(1);
-    const roomId = created.room.key;
-
-    // A second create by Ana while the room is open is refused with the end time and existing room card target.
-    const secondRes = await apiPost(
-      "/api/rooms/private",
-      { name: "Second Room", areaCode: "94103", invitees: [] },
-      anaCookie,
-    );
-    expect(secondRes.status).toBe(409);
-    const secondJson = (await secondRes.json()) as { ok: false; field?: string; existingRoomId?: string; message: string };
-    expect(secondJson.field).toBe("existing");
-    expect(secondJson.existingRoomId).toBe(roomId);
-    expect(secondJson.message).toMatch(/^You already have a private room open\. It ends at /);
+    // 1. Ana starts a public room in San Francisco SoMa (94103).
+    const pub1Res = await apiPost("/api/rooms/public", { areaCode: "94103" }, anaCookie);
+    expect(pub1Res.status).toBe(200);
+    const pub1 = (await pub1Res.json()) as { ok: true; room: { key: string; name: string; area: { code: string; city: string } } };
+    expect(pub1.room.name).toBe("SoMa (94103)");
+    expect(pub1.room.area).toMatchObject({ code: "94103", city: "san-francisco" });
     expect(meetingCalls).toBe(1);
 
-    // Carl (non-invitee) sees ONLY { key, invitedOnly: true, creator } and is refused on direct POST /api/rooms/enter.
-    const carlRoomsRes = await apiGet("/api/rooms", carlCookie);
-    const carlOverview = (await carlRoomsRes.json()) as { rooms: RoomOverviewItem[] };
-    const carlCard = carlOverview.rooms.find((r) => r.key === roomId);
-    expect(carlCard).toEqual({ key: roomId, invitedOnly: true, creator: "anashop1" });
+    // 2. Bob tries to start a public room in Sunset District (94122, 6.5 km away) -> refused with existingRoomId, zero extra fetch!
+    const pubDup = await apiPost("/api/rooms/public", { areaCode: "94122" }, bobCookie);
+    expect(pubDup.status).toBe(409);
+    const pubDupJson = (await pubDup.json()) as { ok: false; field?: string; existingRoomId?: string; message: string };
+    expect(pubDupJson.field).toBe("existing");
+    expect(pubDupJson.existingRoomId).toBe(pub1.room.key);
+    expect(pubDupJson.message).toMatch(/SoMa \(94103\) is already open nearby/);
+    expect(meetingCalls).toBe(1);
 
-    const carlEnter = await apiPost("/api/rooms/enter", { room: roomId }, carlCookie);
-    expect(carlEnter.status).toBe(403);
-    expect(await carlEnter.json()).toMatchObject({
-      ok: false,
-      message: "Invite only: ask anashop1 to add your username.",
+    // 3. Bob starts a PRIVATE room in 94122 (no 10 km restriction on private rooms) inviting Ana!
+    const privRes = await apiPost("/api/rooms/private", { name: "Sunset Friends", areaCode: "94122", invitees: ["anashop1"] }, bobCookie);
+    expect(privRes.status).toBe(200);
+    const priv = (await privRes.json()) as { ok: true; room: { key: string; name: string; privateRoom: { area: { code: string; city: string } } } };
+    expect(priv.room.name).toBe("Sunset Friends");
+    expect(priv.room.privateRoom.area).toMatchObject({ code: "94122", city: "san-francisco" });
+    expect(meetingCalls).toBe(2);
+
+    // 4. Second private room by Bob while open is refused with existingRoomId.
+    const secondPriv = await apiPost("/api/rooms/private", { name: "Second Room", areaCode: "M5V", invitees: [] }, bobCookie);
+    expect(secondPriv.status).toBe(409);
+    expect(await secondPriv.json()).toMatchObject({ ok: false, field: "existing", existingRoomId: priv.room.key });
+
+    // 5. Carl (non-invitee) sees minimal invite-only card and cannot enter Bob's private room.
+    const carlRooms = (await (await apiGet("/api/rooms", carlCookie)).json()) as { rooms: RoomOverviewItem[] };
+    expect(carlRooms.rooms.find((r) => r.key === priv.room.key)).toEqual({
+      key: priv.room.key,
+      invitedOnly: true,
+      creator: "bobshop1",
     });
+    const carlEnterPriv = await apiPost("/api/rooms/enter", { room: priv.room.key }, carlCookie);
+    expect(carlEnterPriv.status).toBe(403);
 
-    // Bob (invitee) sees the full card and enters.
-    const bobRoomsRes = await apiGet("/api/rooms", bobCookie);
-    const bobOverview = (await bobRoomsRes.json()) as { rooms: RoomOverviewItem[] };
-    const bobCard = bobOverview.rooms.find((r) => r.key === roomId);
-    expect(bobCard && !isInvitedOnlyRoom(bobCard)).toBe(true);
-
-    const bobEnter = await apiPost("/api/rooms/enter", { room: roomId }, bobCookie);
-    expect(bobEnter.status).toBe(200);
-
-    // Carl joins fixed room "north", then Ana adds Carl to her private room allowlist: Carl is NOT moved out of "north".
-    await apiPost("/api/rooms/enter", { room: "north" }, carlCookie);
-    const allowRes = await apiPost("/api/rooms/private/allow", { roomId, username: "carlshop1" }, anaCookie);
-    expect(allowRes.status).toBe(200);
-    expect(await allowRes.json()).toEqual({ ok: true, username: "carlshop1" });
-
-    const carlAfterAllow = (await (await apiGet("/api/rooms", carlCookie)).json()) as {
-      mine: { key: string } | null;
-      rooms: RoomOverviewItem[];
-    };
-    expect(carlAfterAllow.mine?.key).toBe("north");
-    const carlFullCard = carlAfterAllow.rooms.find((r) => r.key === roomId);
-    expect(carlFullCard && !isInvitedOnlyRoom(carlFullCard) && carlFullCard.name === "Ana Family").toBe(true);
+    // 6. Carl enters Ana's public room, then Bob invites Carl to his private room: Carl stays in Ana's public room.
+    expect((await apiPost("/api/rooms/enter", { room: pub1.room.key }, carlCookie)).status).toBe(200);
+    expect((await apiPost("/api/rooms/private/allow", { roomId: priv.room.key, username: "carlshop1" }, bobCookie)).status).toBe(200);
+    const carlAfter = (await (await apiGet("/api/rooms", carlCookie)).json()) as { mine: { key: string } | null; rooms: RoomOverviewItem[] };
+    expect(carlAfter.mine?.key).toBe(pub1.room.key);
+    const carlPrivCard = carlAfter.rooms.find((r) => r.key === priv.room.key);
+    expect(carlPrivCard && !isInvitedOnlyRoom(carlPrivCard) && carlPrivCard.name === "Sunset Friends").toBe(true);
   });
 
-  it("reuses the creator's saved meeting id on a second private room after the first hour ends", async () => {
+  it("reuses saved meeting ids for both curated public areas and private creators across hours", async () => {
     const r = env.Registry.getByName("reuse-meeting-test");
     const t0 = 10_000_000;
-    const area = { code: "M5V", label: "M5V 2T6", lat: 43.6384, lng: -79.4043 };
+    const area = { code: "M5V", label: "Downtown Toronto (M5V)", city: "toronto" as const, lat: 43.6384, lng: -79.4043 };
 
-    expect(await r.meetingFor("creator1")).toBeNull();
-    const first = await r.createPrivateRoom("creator1", "First Room", area, [], "mtg-fixed-1", t0);
-    expect(first.ok).toBe(true);
-    expect(await r.meetingFor("creator1")).toBe("mtg-fixed-1");
+    expect(await r.areaMeetingFor("M5V")).toBeNull();
+    const p1 = await r.createPublicRoom("creator1", area.label, area, "mtg-area-m5v", t0);
+    expect(p1.ok).toBe(true);
+    expect(await r.areaMeetingFor("M5V")).toBe("mtg-area-m5v");
 
     const end1 = roomEndsAt(t0);
-    // After the first room's hour ends, the saved meeting id is still there and a second room can be created.
-    expect(await r.meetingFor("creator1")).toBe("mtg-fixed-1");
-    const second = await r.createPrivateRoom("creator1", "Second Room", area, [], "mtg-fixed-1", end1 + 1);
-    expect(second.ok).toBe(true);
-    expect(await r.meetingFor("creator1")).toBe("mtg-fixed-1");
+    const p2 = await r.createPublicRoom("creator1", area.label, area, "mtg-area-m5v", end1 + 1);
+    expect(p2.ok).toBe(true);
+    expect(await r.areaMeetingFor("M5V")).toBe("mtg-area-m5v");
+
+    expect(await r.meetingFor("creator2")).toBeNull();
+    const pr1 = await r.createPrivateRoom("creator2", "First Room", area, [], "mtg-fixed-1", t0);
+    expect(pr1.ok).toBe(true);
+    expect(await r.meetingFor("creator2")).toBe("mtg-fixed-1");
+    const pr2 = await r.createPrivateRoom("creator2", "Second Room", area, [], "mtg-fixed-1", end1 + 1);
+    expect(pr2.ok).toBe(true);
   });
 
   it("refuses a checked-out creator before calling RealtimeKit createMeeting", async () => {
     const cookie = await signIn("chkuser1");
     const r = env.Registry.getByName("main");
     const now = Date.now();
-    await r.enterRoom("chkuser1", "downtown", now);
+    const m2n = { code: "M2N", label: "North York (M2N)", city: "toronto" as const, lat: 43.7674, lng: -79.411 };
+    const created = await r.createPublicRoom("chkuser1", m2n.label, m2n, "mtg-m2n", now);
+    expect(created.ok).toBe(true);
     await r.checkoutInRoom("chkuser1", "VM-CHK001", "1 × Milk", 649, now);
 
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const res = await apiPost("/api/rooms/private", { name: "Blocked Room", areaCode: "M5V 2T6", invitees: [] }, cookie);
+    const res = await apiPost("/api/rooms/private", { name: "Blocked Room", areaCode: "M5V", invitees: [] }, cookie);
     expect(res.status).toBe(409);
     const json = (await res.json()) as { ok: false; message: string };
-    expect(json.message).toMatch(/^You checked out in Toronto Downtown\. You can join another room after /);
+    expect(json.message).toMatch(/^You checked out in North York \(M2N\)\. You can join another room after /);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -216,8 +207,7 @@ describe("private rooms (Phase 3 F1, Requirements 4-9)", () => {
     const cookie = await signIn("lateuser1");
     const r = env.Registry.getByName("main");
     const now = Date.now();
-    const area = { code: "M5V", label: "M5V 2T6", lat: 43.6384, lng: -79.4043 };
-    // Create a private room started 55 minutes ago so it is currently in Last_Call (5 min left).
+    const area = { code: "M5V", label: "Downtown Toronto (M5V)", city: "toronto" as const, lat: 43.6384, lng: -79.4043 };
     const created = await r.createPrivateRoom("hostlate1", "Late Room", area, ["lateuser1"], "mtg-late", now - 55 * 60_000);
     expect(created.ok).toBe(true);
     if (!created.ok) return;

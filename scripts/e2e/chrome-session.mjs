@@ -11,7 +11,7 @@ const TMP = resolve(".spike-out/tmp");
 mkdirSync(TMP, { recursive: true });
 process.env.TMPDIR = TMP;
 
-export const BASE = process.env.BASE ?? "https://virtual-mart.phenomleads.workers.dev";
+export const BASE = process.env.BASE ?? "https://virtual-mart.phenomleads.com";
 
 /** Times are printed in Toronto time (user, 2026-11-07), for example "2026-11-06 21:04:03 EST". */
 export const torontoTime = (d = new Date()) => `${d.toLocaleString("sv-SE", { timeZone: "America/Toronto" })} ${d.toLocaleTimeString("en-US", { timeZone: "America/Toronto", timeZoneName: "short" }).split(" ").pop()}`;

@@ -2,6 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "virtual-mart",
   "main": "src/server/index.ts",
+  "routes": [{ "pattern": "virtual-mart.phenomleads.com", "custom_domain": true }],
   // Newest date supported by the runtime bundled with @cloudflare/vite-plugin 1.67.0 (workerd 1.20261101).
   "compatibility_date": "2026-11-01",
   // durable_object_io_tasks_do_not_prevent_eviction: opts out of the 2026-10-01 default where every pending

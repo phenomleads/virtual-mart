@@ -23,3 +23,8 @@ export function quietEnd(s: AnnouncerState, cartLine: string | null): AnnouncerS
   const parts = [s.keptStage, cartLine].filter((x): x is string => Boolean(x));
   return { state: { quiet: false, keptStage: null }, say: parts.length ? parts.join(". ") : null };
 }
+
+/** Exits quiet mode without flushing a kept stage (for example when a post-leave cue speaks separately). */
+export function quietClear(_s: AnnouncerState): AnnouncerStep {
+  return { state: { quiet: false, keptStage: null }, say: null };
+}

@@ -10,7 +10,7 @@ type Fail = {
   reason?: string;
   reopensAt?: number | null;
   field?: PrivateRoomField;
-  existingRoomId?: PrivateRoomId;
+  existingRoomId?: AnyRoomId;
 };
 
 async function call<T>(path: string, init?: RequestInit): Promise<({ ok: true } & T) | Fail> {
@@ -31,7 +31,7 @@ const hasSignedInCookie = (): boolean => {
 };
 
 export const api = {
-  login: (username: string, password: string) => call<{ username: string }>("/api/login", post({ username, password })),
+  login: (username: string, password: string) => call<{ username: string; isNew?: boolean }>("/api/login", post({ username, password })),
   logout: () => call<object>("/api/logout", { method: "POST" }),
   session: (): Promise<({ ok: true } & { username: string }) | Fail> =>
     hasSignedInCookie() ? call<{ username: string }>("/api/session") : Promise.resolve({ ok: false, message: "Please sign in." }),
@@ -42,6 +42,7 @@ export const api = {
   myRoom: () => call<{ detail: RoomDetail | null }>("/api/rooms/mine"),
   enterRoom: (room: AnyRoomId) => call<{ room: MyRoom }>("/api/rooms/enter", post({ room })),
   leaveRoom: () => call<object>("/api/rooms/leave", { method: "POST" }),
+  createPublicRoom: (input: { areaCode: string }) => call<{ room: MyRoom }>("/api/rooms/public", post(input)),
   createPrivateRoom: (input: { name: string; areaCode: string; invitees: string[] }) =>
     call<{ room: MyRoom }>("/api/rooms/private", post(input)),
   allowInPrivateRoom: (roomId: PrivateRoomId, username: string) =>

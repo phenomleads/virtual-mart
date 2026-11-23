@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 const [jarPath, user, minutesArg] = process.argv.slice(2);
 const minutes = Number(minutesArg ?? 65);
-const base = process.env.WS_BASE ?? "wss://virtual-mart.phenomleads.workers.dev";
+const base = process.env.WS_BASE ?? "wss://virtual-mart.phenomleads.com";
 const c = readFileSync(jarPath, "utf8").split("\n").find((l) => l.includes("vm_session"))?.split("\t") ?? [];
 const t0 = Date.now();
 const stamp = () => `${new Date().toLocaleString("sv-SE", { timeZone: "America/Toronto" })} Toronto +${Math.round((Date.now() - t0) / 1000)}s`;

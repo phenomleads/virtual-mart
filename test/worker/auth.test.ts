@@ -15,10 +15,10 @@ describe("login and session (Requirement 1.1-1.3, Phase 3 Requirement 20.3-20.4)
     expect(await short.json()).toMatchObject({ message: expect.stringContaining("at least 7") });
   });
 
-  it("signs in, sets a 30-day HttpOnly vm_session cookie and non-HttpOnly vm_signed_in=1 cookie, and logout clears both", async () => {
+  it("signs in, returns isNew on first login only, sets cookies, and logout clears both", async () => {
     const res = await post("/api/login", { username: "Margaret1", password: TEST_SITE_PASSWORD });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, username: "margaret1" });
+    expect(await res.json()).toEqual({ ok: true, username: "margaret1", isNew: true });
     const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get("set-cookie") ?? ""];
     const sessionHeader = setCookies.find((c) => c.startsWith("vm_session=")) ?? "";
     const flagHeader = setCookies.find((c) => c.startsWith("vm_signed_in=")) ?? "";
@@ -43,6 +43,11 @@ describe("login and session (Requirement 1.1-1.3, Phase 3 Requirement 20.3-20.4)
     await logout.text();
     const logoutCookies = logout.headers.getSetCookie ? logout.headers.getSetCookie() : [logout.headers.get("set-cookie") ?? ""];
     expect(logoutCookies.some((c) => c.startsWith("vm_signed_in=;"))).toBe(true);
+
+    // Returning user login reports isNew: false.
+    const second = await post("/api/login", { username: "margaret1", password: TEST_SITE_PASSWORD });
+    expect(second.status).toBe(200);
+    expect(await second.json()).toEqual({ ok: true, username: "margaret1", isNew: false });
   });
 
   it.each(["/api/session", "/api/catalog"])("%s without a session answers 401", async (path) => {

@@ -1,16 +1,18 @@
-// Dashboard (PRD01 D92, phase 2 Addendum A item 18, Phase 3 F1 private rooms): the neighborhood and private
-// rooms, the shopper's orders and allergies, and New order (the store). The page after sign-in. Same
-// 1920x1080 Stage and dark theme as the store (user, 2026-11-09): a top bar and three columns. Plain
-// sections with headings; the only live region is the StatusAnnouncer, outside the Stage; every state is
-// said in words and shown by shape, not only color.
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+// Dashboard: unified Public & Private neighborhood rooms (Toronto and San Francisco),
+// orders, allergies, and New order (the store). Same 1920x1080 Stage as the store.
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ALLERGENS, type Allergen } from "../../shared/catalog";
-import { torontoTime } from "../../shared/orders";
+import { cityTime } from "../../shared/orders";
 import {
+  areasForCity,
+  CITIES,
+  cityInfo,
+  isCityId,
   isInvitedOnlyRoom,
   minutesLeftText,
   ROOM_MAX_PEOPLE,
+  type CityId,
   type RoomOverviewItem,
   type RoomView,
 } from "../../shared/rooms";
@@ -23,7 +25,28 @@ import { Stage } from "../store/stage";
 import { ThemeToggle } from "../ThemeToggle";
 import { usePageHeading } from "../use-page-heading";
 
+const CITY_STORAGE_KEY = "vm_city";
+
+function loadSavedCity(): CityId {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(CITY_STORAGE_KEY) : null;
+    if (raw && isCityId(raw)) return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return "toronto";
+}
+
+function saveCity(city: CityId): void {
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(CITY_STORAGE_KEY, city);
+  } catch {
+    // ignore
+  }
+}
+
 export const Route = createFileRoute("/dashboard")({
+  validateSearch: (s: Record<string, unknown>): { focus?: "rooms" } => (s.focus === "rooms" ? { focus: "rooms" } : {}),
   beforeLoad: async () => {
     const session = await api.session();
     if (!session.ok) throw redirect({ to: "/login" });
@@ -34,6 +57,7 @@ export const Route = createFileRoute("/dashboard")({
 
 function DashboardPage() {
   const { username } = Route.useRouteContext();
+  const { focus } = Route.useSearch();
   const [model] = useState(() => new DashboardModel());
   useEffect(() => {
     model.open();
@@ -45,11 +69,10 @@ function DashboardPage() {
   const roomsHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("focus") === "rooms") {
+    if (focus === "rooms") {
       roomsHeadingRef.current?.focus();
     }
-  }, []);
+  }, [focus]);
 
   const signOut = async () => {
     model.dispose();
@@ -66,7 +89,12 @@ function DashboardPage() {
             <h1 ref={heading} tabIndex={-1}>
               <span aria-hidden="true">🏡 </span>Your Virtual Mart dashboard
             </h1>
-            <p>Welcome, {username}. Choose a room to share a delivery with neighbors, then start a new order.</p>
+            <p>
+              Welcome, {username}. Choose a room to share a delivery with neighbors, then start a new order.{" "}
+              <Link to="/setup" search={{ next: "dashboard" }} className="test-mic-link">
+                Test microphone
+              </Link>
+            </p>
           </div>
           <div className="dash-msg">
             {snap.problem && (
@@ -83,26 +111,28 @@ function DashboardPage() {
           </div>
           <div className="dash-top-actions">
             <ThemeToggle announcer={model.announcer} />
-            {/* "/" sends the shopper through the microphone check first when this tab has not passed it. */}
+            {/* "/" sends the shopper through the microphone check only if needed (Option 1B). */}
             <button type="button" className="new-order-btn" onClick={() => void navigate({ to: "/" })}>
               <span aria-hidden="true">🛒 </span>New order: go to the store<span aria-hidden="true"> →</span>
             </button>
+            <div className="account-controls">
+              <span className="signed-in-as">
+                Signed in as <strong>{username}</strong>
+              </span>
+              <button type="button" className="signout-btn" onClick={() => void signOut()}>
+                Sign out
+              </button>
+            </div>
           </div>
         </header>
         <Rooms snap={snap} model={model} username={username} roomsHeadingRef={roomsHeadingRef} />
         <Orders snap={snap} />
         <Allergies key={snap.loaded ? "loaded" : "loading"} snap={snap} model={model} />
         <footer className="stage-footer">
-          <span>
-            Signed in as {username}.{" "}
-            <button type="button" onClick={() => void signOut()}>
-              Sign out
-            </button>
-          </span>
           {/* Attribution required by Open Government Licence - Canada and US Census Gazetteer (Requirement 3.1). */}
           <span>
             Data: Statistics Canada (2021 Census FSA boundary file) and Health Canada (Canadian Nutrient File 2015) under the{" "}
-            <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence - Canada</a>; US Census Bureau (2024 ZCTA Gazetteer, public domain). Brands and prices are fictional. Times are Toronto time.
+            <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence - Canada</a>; US Census Bureau (2024 ZCTA Gazetteer, public domain). Brands and prices are fictional. Times show ET for Toronto and PT for San Francisco.
           </span>
         </footer>
       </Stage>
@@ -122,18 +152,30 @@ function Rooms({
   roomsHeadingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const mine = snap.mine;
+  const [city, setCity] = useState<CityId>(loadSavedCity);
   const [creating, setCreating] = useState(false);
+  const [roomKind, setRoomKind] = useState<"public" | "private">("public");
+  const cityAreas = areasForCity(city);
+  const [areaCode, setAreaCode] = useState(() => areasForCity(loadSavedCity())[0]?.code ?? "M5V");
   const [roomName, setRoomName] = useState("");
-  const [areaCode, setAreaCode] = useState("");
   const [invitees, setInvitees] = useState("");
   const openBtnRef = useRef<HTMLButtonElement>(null);
+  const areaRef = useRef<HTMLSelectElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
-  const areaRef = useRef<HTMLInputElement>(null);
   const inviteesRef = useRef<HTMLInputElement>(null);
+
+  const selectCity = (next: CityId) => {
+    setCity(next);
+    saveCity(next);
+    const first = areasForCity(next)[0]?.code;
+    if (first) setAreaCode(first);
+  };
+
+  const selectedArea = cityAreas.find((a) => a.code === areaCode) ?? cityAreas[0];
 
   const openForm = () => {
     setCreating(true);
-    queueMicrotask(() => nameRef.current?.focus());
+    queueMicrotask(() => areaRef.current?.focus());
   };
 
   const closeForm = () => {
@@ -141,31 +183,54 @@ function Rooms({
     queueMicrotask(() => openBtnRef.current?.focus());
   };
 
-  const submitCreate = async (e: React.FormEvent) => {
+  const submitStartRoom = async (e: React.FormEvent) => {
     e.preventDefault();
+    const chosenCode = selectedArea?.code ?? areaCode;
+    if (roomKind === "public") {
+      const res = await model.createPublicRoom(chosenCode);
+      if (!res.ok) {
+        if (res.field === "existing" && res.existingRoomId) {
+          setCreating(false);
+          queueMicrotask(() => {
+            const card = document.querySelector<HTMLElement>(`[data-room-key="${res.existingRoomId}"]`);
+            if (card) card.focus();
+            else openBtnRef.current?.focus();
+          });
+        } else {
+          areaRef.current?.focus();
+        }
+        return;
+      }
+      closeForm();
+      return;
+    }
+
     const list = invitees
       .split(",")
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
-    const res = await model.createPrivateRoom({ name: roomName, areaCode, invitees: list });
+    const res = await model.createPrivateRoom({ name: roomName, areaCode: chosenCode, invitees: list });
     if (!res.ok) {
       if (res.field === "name") nameRef.current?.focus();
       else if (res.field === "areaCode") areaRef.current?.focus();
       else if (res.field === "invitees") inviteesRef.current?.focus();
       else if (res.field === "existing" && res.existingRoomId) {
-        const card = document.querySelector<HTMLElement>(`[data-room-key="${res.existingRoomId}"]`);
-        if (card) card.focus();
-        else nameRef.current?.focus();
+        setCreating(false);
+        queueMicrotask(() => {
+          const card = document.querySelector<HTMLElement>(`[data-room-key="${res.existingRoomId}"]`);
+          if (card) card.focus();
+          else openBtnRef.current?.focus();
+        });
       } else nameRef.current?.focus();
       return;
     }
     setRoomName("");
-    setAreaCode("");
     setInvitees("");
     closeForm();
   };
 
-  const scrollable = snap.rooms.length > 4 || creating;
+  const visibleRooms = snap.rooms.filter((r) => isInvitedOnlyRoom(r) || r.area.city === city);
+  const currentCityInfo = cityInfo(city);
 
   return (
     <section className="col" aria-labelledby="rooms-title">
@@ -173,27 +238,38 @@ function Rooms({
         Neighborhood rooms
       </h2>
       <p className="hearing">
-        Neighbors in one room share one $10.00 delivery and talk at its block party (hold J in the store). The hour starts when the first person enters; then the room's orders go to the store together. At most {ROOM_MAX_PEOPLE} people, and no new
-        people in the last 10 minutes.
+        Pick Toronto or San Francisco to join an open room or start a new one. Neighbors share one $10.00 delivery and talk at the block party (hold J in the store). Up to {ROOM_MAX_PEOPLE} people per room; 1 hour each; no new people in the last 10 minutes.
       </p>
+      <fieldset className="city-tabs">
+        <legend className="visually-hidden">Choose a city</legend>
+        {CITIES.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            className={city === c.id ? "city-btn active" : "city-btn"}
+            aria-pressed={city === c.id}
+            onClick={() => selectCity(c.id)}
+          >
+            {c.name} ({c.region})
+          </button>
+        ))}
+      </fieldset>
       {mine && (
         <p className="question-box">
-          You are in <strong>{mine.name}</strong> until {torontoTime(mine.endsAt)} ({minutesLeftText(mine.endsAt, snap.clock)}). {mine.checkedOut ? "You placed your order; your place is held until the hour ends." : "Your place is held until the hour ends, or until you leave."}
+          You are in <strong>{mine.name}</strong> until {cityTime(mine.endsAt, mine.area.city)} ({minutesLeftText(mine.endsAt, snap.clock)}). {mine.checkedOut ? "You placed your order; your place is held until the hour ends." : "Your place is held until the hour ends, or until you leave."}
         </p>
       )}
       {!snap.loaded && snap.rooms.length === 0 ? (
-        <p className="empty-note">Loading the rooms...</p>
-      ) : scrollable ? (
-        // The list scrolls inside the fixed-size Stage when > 4 cards exist (Requirement 22.4).
-        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-        <ul className="room-grid scrollable" aria-label="Rooms. Use the arrow keys to scroll." tabIndex={0}>
-          {snap.rooms.map((r) => (
-            <RoomCardItem key={r.key} room={r} snap={snap} model={model} username={username} />
-          ))}
-        </ul>
+        <p className="empty-note">Loading rooms...</p>
+      ) : visibleRooms.length === 0 ? (
+        <p className="empty-note">
+          No rooms are open in {currentCityInfo.name} right now. Choose Start a room below so neighbors nearby can join and share the $10.00 delivery.
+        </p>
       ) : (
-        <ul className="room-grid" aria-label="Rooms">
-          {snap.rooms.map((r) => (
+        // The list scrolls inside the fixed-size Stage, so keyboard users can scroll with arrow keys.
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        <ul className="room-grid scrollable" aria-label={`Rooms in ${currentCityInfo.name}. Use the arrow keys to scroll.`} tabIndex={0}>
+          {visibleRooms.map((r) => (
             <RoomCardItem key={r.key} room={r} snap={snap} model={model} username={username} />
           ))}
         </ul>
@@ -207,43 +283,80 @@ function Rooms({
             disabled={snap.busy}
             onClick={openForm}
           >
-            Create a private room
+            Start a room
           </button>
         ) : (
-          <form className="private-form" onSubmit={(e) => void submitCreate(e)}>
-            <label>
-              Room name
-              <input
-                ref={nameRef}
-                type="text"
-                value={roomName}
-                onChange={(e) => setRoomName(e.target.value)}
-                placeholder="Sunny Group"
-              />
-            </label>
-            <label>
-              Postal or ZIP code
-              <input
-                ref={areaRef}
-                type="text"
-                value={areaCode}
-                onChange={(e) => setAreaCode(e.target.value)}
-                placeholder="M5V 2T6 or 94103"
-              />
-            </label>
+          <form className="private-form" onSubmit={(e) => void submitStartRoom(e)}>
             <label className="full-span">
-              Usernames to invite (up to 4, comma separated)
-              <input
-                ref={inviteesRef}
-                type="text"
-                value={invitees}
-                onChange={(e) => setInvitees(e.target.value)}
-                placeholder="margaret1, robert12"
-              />
+              {currentCityInfo.name} neighborhood ({city === "toronto" ? "postal code" : "ZIP code"})
+              <select
+                ref={areaRef}
+                value={selectedArea?.code ?? areaCode}
+                onChange={(e) => setAreaCode(e.target.value)}
+              >
+                {cityAreas.map((a) => (
+                  <option key={a.code} value={a.code}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
             </label>
+            <fieldset className="full-span room-type-fieldset">
+              <legend>Who can join this room?</legend>
+              <div className="room-type-radios">
+                <label className="choice">
+                  <input
+                    type="radio"
+                    name="room-kind"
+                    value="public"
+                    checked={roomKind === "public"}
+                    onChange={() => setRoomKind("public")}
+                  />
+                  <span>
+                    <strong>Public</strong> — anyone nearby (within 10 km) can join. Room name: <strong>{selectedArea?.name}</strong>.
+                  </span>
+                </label>
+                <label className="choice">
+                  <input
+                    type="radio"
+                    name="room-kind"
+                    value="private"
+                    checked={roomKind === "private"}
+                    onChange={() => setRoomKind("private")}
+                  />
+                  <span>
+                    <strong>Private (invite only)</strong> — only people you invite by username can join.
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+            {roomKind === "private" && (
+              <>
+                <label>
+                  Room name
+                  <input
+                    ref={nameRef}
+                    type="text"
+                    value={roomName}
+                    onChange={(e) => setRoomName(e.target.value)}
+                    placeholder="Sunny Group"
+                  />
+                </label>
+                <label>
+                  Usernames to invite (up to 4, comma separated)
+                  <input
+                    ref={inviteesRef}
+                    type="text"
+                    value={invitees}
+                    onChange={(e) => setInvitees(e.target.value)}
+                    placeholder="margaret1, robert12"
+                  />
+                </label>
+              </>
+            )}
             <div className="private-form-actions">
               <button type="submit" className="room-btn gold-btn" disabled={snap.busy}>
-                Create
+                {roomKind === "public" ? "Start public room" : "Start private room"}
               </button>
               <button type="button" className="room-btn" disabled={snap.busy} onClick={closeForm}>
                 Cancel
@@ -281,10 +394,9 @@ function RoomCardItem({
   return <RoomCard room={room} snap={snap} model={model} username={username} />;
 }
 
-/** The room's state as a word and a chip shape: Your room, Open, Empty, Full, Closed to new people. */
+/** The room's state as a word and a chip shape: Your room, Open, Full, Closed to new people. */
 function roomState(r: RoomView, here: boolean): { label: string; chip: string } {
   if (here) return { label: "Your room", chip: "chip mine" };
-  if (r.endsAt === null) return { label: "Empty: open", chip: "chip open" };
   if (r.why === "full") return { label: "Full", chip: "chip closed" };
   if (r.why === "last_call") return { label: "Closed to new people", chip: "chip closed" };
   return { label: "Open", chip: "chip open" };
@@ -321,23 +433,21 @@ function RoomCard({
       <div className="private-card-top">
         <div>
           <h3>{room.name}</h3>
-          <p>
+          <p className="room-chips">
             <span className={state.chip}>{state.label}</span>
+            <span className="chip kind">{priv ? "Private" : "Public"}</span>
           </p>
-          {priv && (
-            <p className="private-meta">
-              Private room by {priv.creator} · Area {priv.area.label} (10 km)
-            </p>
-          )}
+          <p className="private-meta">
+            {priv ? `Private room by ${priv.creator} · ` : ""}
+            Area {room.area.code} (10 km)
+          </p>
         </div>
-        {priv && <RadiusMap area={priv.area} />}
+        <RadiusMap area={room.area} />
       </div>
-      {room.endsAt === null ? (
-        <p className="room-clock small">The clock starts when you enter.</p>
-      ) : (
+      {room.endsAt !== null && (
         <p className="room-clock">
           {minutesLeftText(room.endsAt, snap.clock)}
-          <span className="sub">Ends at {torontoTime(room.endsAt)}</span>
+          <span className="sub">Ends at {cityTime(room.endsAt, room.area.city)}</span>
         </p>
       )}
       <p className="seats-row">
@@ -349,9 +459,7 @@ function RoomCard({
         {people} of {ROOM_MAX_PEOPLE} people
       </p>
       {!room.open && !here && room.reopensAt && (
-        <p className="hearing">
-          {priv ? `Ends at ${torontoTime(room.reopensAt)}.` : `Opens again at ${torontoTime(room.reopensAt)}.`}
-        </p>
+        <p className="hearing">Ends at {cityTime(room.reopensAt, room.area.city)}.</p>
       )}
       {priv && isCreator && (
         <form className="allow-form" onSubmit={(e) => void onAddUsername(e)}>
