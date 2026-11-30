@@ -3,7 +3,7 @@ import type { Cart } from "./cart";
 import type { Catalog } from "./catalog";
 import { cartTotals, shareFee, taxCents } from "./pricing";
 import type { CartLineView } from "./protocol";
-import { cityInfo, type CityId } from "./rooms";
+import { cityInfo, type CityId, type DeliveryAddress } from "./rooms";
 
 export const DELIVERY_FEE_CENTS = 1000; // $10.00, split among a group (PRD01 D82)
 export const ORDER_RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // "Your orders" keeps 30 days (P2-Q6)
@@ -30,6 +30,7 @@ export type Order = {
   taxCents: number; // tax on items and delivery
   payment: Payment;
   totalCents: number;
+  address?: DeliveryAddress | null;
 };
 
 /**

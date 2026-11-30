@@ -7,7 +7,7 @@ Sources: this project's specs, PRD01 (D60, D68, D94-D96), PRD03, the evidence lo
 | Rule line (scratchpad/hard-rules.md) | What it asks | Where we stand |
 |---|---|---|
 | 72 | "build a working software application using Kiro … Insufficient use of Kiro will result in disqualification" | Covered: every feature below was used on the live app |
-| 102 | "/.kiro directory … to show usage of Kiro such as specs, hooks, and steering" | `.kiro/` has specs, hooks, steering, agents, powers. The new hook files are not committed yet |
+| 102 | "/.kiro directory … to show usage of Kiro such as specs, hooks, and steering" | `.kiro/` has specs, hooks, steering, agents, powers. The hook files are committed (16 files under `.kiro/hooks/`), and `.kiro/` is not in `.gitignore` |
 | 110 | "Judges must understand how effectively you used Kiro … Show us your next-level understanding" | This document is the base for the write-up |
 | 111 | "Kiro IDE, CLI, Web, Crew? How did they differ" | **Gap:** only the IDE has been used. CLI, Web and Crew were not tried |
 | 112 | Custom agents | Section 5 |
@@ -25,6 +25,7 @@ Sources: this project's specs, PRD01 (D60, D68, D94-D96), PRD03, the evidence lo
 | Phase 1 spec (`.kiro/specs/phase1-core-engine/`) | Requirements first: 17 requirements in EARS form. 34 open questions, each with a real example, options and a recommendation, all answered by the user. Then the design: architecture, data models, a caps table and 9 correctness properties. Then tasks traced to requirement numbers | Every decision was written down once, so later changes could point to the line they changed |
 | Analyze Requirements | Kiro's cross-requirement check found 9 gaps, for example two shoppers joining the room at the same moment, an allergy change during a turn, and the server cap racing the browser cap. The user answered all 9, and 7 became new criteria | Each gap later became a test, for example the Registry test with 8 shoppers joining at once |
 | Phase 2 spec (`.kiro/specs/phase2-gamified-2d-store/`) | Requirements, design and tasks for the 2D store | The store, checkout and room work was built task by task, with each task ticked with its deploy id |
+| Phase 3 spec (`.kiro/specs/phase3-addons/`) | Requirements, design and tasks 1-10 for the add-ons: Ontario and California area table, public and private rooms with the 10 km map, light and dark mode on every page, 30 products and 12 coupons, microphone selector, permission listener, Setup h1 focus and a clean login console. Changes made while building are recorded as Addendum A items A1-A9 and task 11; the e2e-checklist was rewritten to match | The spec was reconciled with the built code by pointing each superseded line to its Addendum A item, so the original requirement and the reason for the change stay side by side |
 | Addendums instead of new specs (user's choice) | Addendum A, items 1-29: neighborhood rooms, dashboard, one tab per name, shared room log, allergies always current, top bar. Tasks 10.1-10.9 | One spec stays the single source; the reasons for each change sit next to the original requirement |
 | Caps table (phase 1 design) | Every timer, alarm and keep-awake path, with its browser cap, server cap and what clears it | cost-auditor checks code against this table (section 5) |
 | E2E checklist per phase | What the user tests by hand, rewritten when features change | The user's test runs (run 1 on 11-08) map straight back to spec items |
@@ -46,7 +47,7 @@ Strategy that made the biggest difference: rules live in the powers, and steerin
 
 ## 4. Agent hooks
 
-All of them run shell commands only (no model, no credits), block hard and never ask for confirmation. Tests: `.kiro/hooks/scripts/test-hooks.sh`, 61 cases, all passing.
+All of them run shell commands only (no model, no credits), block hard and never ask for confirmation. Tests: `.kiro/hooks/scripts/test-hooks.sh`, 63 cases, all passing ("hook tests: 63 passed, 0 failed").
 
 | Hook | Trigger | What it blocks or does | The real problem behind it |
 |---|---|---|---|
@@ -64,8 +65,8 @@ What the hook tests themselves caught: on 11-06, `git push -f` got through, and 
 | Agent | Tools | Job | What its first run found |
 |---|---|---|---|
 | cost-auditor | read, shell (its power script and git only), observability MCP; cannot write files | Before a deploy: checks every `cost-cap:` is enforced and cleared on every exit path. After a deploy: reads server awake time, voice minutes, model usage and logs | 5 problems the cost script passed (section 9). After the deploy: 37 s awake in total during the tests, nothing awake afterwards, both voice sessions ended |
-| a11y-reviewer | read, shell (its power script and lint only), Chrome DevTools MCP, Playwright MCP; may write only to `.spike-out/` | Code review of the rules a script cannot check, then a keyboard-only walk of the live site | 13 problems that the a11y script, the lint and the axe scan (0 violations) all missed. 12 fixed and re-checked live; one left for the user (section 9) |
-| rules-auditor (new) | read, git read-only commands; cannot write files | Checks the submission files and repo against quoted rule lines | The write-up and video script are empty; `main` has only LICENSE and README; GitHub returns "not found" (repo private); the new hooks are untracked. Plus 6 questions for the user |
+| a11y-reviewer | read, shell (its power script and lint only), Chrome DevTools MCP, Playwright MCP; may write only to `.spike-out/` | Code review of the rules a script cannot check, then a keyboard-only walk of the live site | 13 problems that the a11y script, the lint and the axe scan (0 violations) all missed. 12 fixed and re-checked live; the last one (Setup focus, with the login 401) was fixed in phase 3 (section 9) |
+| rules-auditor (new) | read, git read-only commands; cannot write files | Checks the submission files and repo against quoted rule lines | At its first run: the write-up and video script were empty; `main` had only LICENSE and README; GitHub returned "not found" (repo private); the new hooks were untracked. Plus 6 questions for the user. Since then, `.kiro/questionnaire/submission.md`, `.kiro/questionnaire/video.md` and the root `README.md` were written from these findings, and the hooks were committed |
 | Built-in context-gatherer (sub-agent) | Read-only exploration | Traced the allergy bug through the code | 3 root causes (section 9) |
 
 Each agent is read-only and loads its power's skill, so the rules live in one place and the agent cannot "fix" things on its own.
@@ -98,7 +99,7 @@ Two facts to state plainly in the write-up. First, the scripts in the lower rows
 | Power | Contents | Where it runs | What it caught or enforced |
 |---|---|---|---|
 | cost-guard | Skill `cost-check`: rules COST-1 to 6 (no `setInterval`, no self-rescheduling alarms, timers only through the timer registry, every keep-awake call needs a `cost-cap:` naming its cap, no infinite loops, hibernating sockets). Skill `post-deploy-check`. Report schema; script with exit codes | `pnpm run verify`, the deploy gate, cost-auditor | On spike code: 16 findings, including a `setInterval` that could keep a server awake. Every new timer needed a cap before verify passed |
-| vm-voice-a11y | Skill `voice-a11y-review`: VA-1 to 6 (one live region, one key owner, one speech module, no positive tabindex, visible focus, color pairs from tokens with contrast checked), plus review-only rules VA-R1 to 6 | `pnpm run verify`, the deploy gate, a11y-reviewer | On spike code: 12 findings. The dashboard got 5 new color pairs, each checked (43 in total). It kept a second live region out of the dashboard |
+| vm-voice-a11y | Skill `voice-a11y-review`: VA-1 to 6 (one live region, one key owner, one speech module, no positive tabindex, visible focus, color pairs from tokens with contrast checked), plus review-only rules VA-R1 to 6 | `pnpm run verify`, the deploy gate, a11y-reviewer | On spike code: 12 findings. The dashboard got 5 new color pairs, each checked (43 in total at the end of phase 2). Phase 3 light and dark mode brought it to 98 pairs across both themes, and body-text pairs below 7:1 (WCAG AAA) are reported as warnings. It kept a second live region out of the dashboard |
 
 How powers made the job easier: each rule has an id, a severity and one fix text, shared by the script, the agent, the steering and the deploy gate. A finding reads the same everywhere, and a rule is changed in one place.
 
@@ -127,6 +128,13 @@ The rule we followed: a requirement gets a property when breaking it would hurt 
 | Accessibility and voice | The screen reader announcer says nothing while F is held or the assistant speaks, for any sequence | Phase 1 Req 12.5 | `src/client/status/announcer-state.test.ts` |
 | Accessibility and voice | Phase 1 Property 5: the speech rewriter never leaves "$" or "lb" in spoken text, and leaves plain text unchanged (2,000 runs) | Phase 1 Req 7.9 | `src/shared/speech-rewriter.test.ts` |
 | Layout | Phase 2 Property 3: the 1920x1080 store screen fits any window and keeps 16:9 | Phase 2 Req 2 | `src/shared/stage-fit.test.ts` |
+| Data integrity (phase 3) | Any spelling of a valid Canadian postal code or US ZIP (any case, spaces, dash, ZIP+4) gives one normalized code, normalizing again changes nothing, and any other string is refused (3 properties) | Phase 3 area codes | `src/shared/area-code.test.ts` |
+| Rooms map (phase 3) | Distance is zero to itself and the same both ways, a point moved 10 km reads back as 10 km, and the N, E, S and W markers sit 10 ± 0.1 km from any Ontario or California center (2 properties) | Phase 3 10 km map | `src/shared/geo.test.ts` |
+| Rooms (phase 3) | For random sequences of room operations inside the Workers runtime: public rooms keep 10 km apart, each shopper is in one place, at most 5 people, invite-only rooms stay closed to others, an invite never moves anyone, checkout locks the room, and each creator has at most 1 open private room | Phase 3 rooms; Addendum A items A1-A2 | `test/worker/rooms.property.test.ts` |
+| Safety and voice (phase 3) | A bare "yes" with nothing waiting never changes the cart: with 0, 1 or 2+ recent products it does nothing, proposes adding 1, or offers a choice; "yes" with a product name or number is not bare. Any light or dark mode phrase (filler, punctuation, any case) maps to that theme, and shopping requests such as "dark chocolate" or "light cream" never do (4 properties) | Phase 3 bare yes, voice theme switch | `src/shared/conversation.test.ts` |
+| Accessibility and voice (phase 3) | Property 6 now also generates the Command (Meta) key, and a held J is released as soon as Command is pressed on macOS | Phase 1 Req 5.10 | `src/client/push-to-talk/ptt-machine.test.ts` |
+
+In total the code has 30 fast-check properties (`fc.assert` calls) across 17 test files, all run by `pnpm run verify`.
 
 ### Did PBT catch issues we would have missed with unit tests?
 
@@ -168,8 +176,8 @@ During normal development, no property failed on a real bug in the app: the bugs
 | a11y-reviewer (Chrome DevTools and Playwright MCP) | Focus fell to the page after Back to the store, Coupons, Next on the last page and removing a cart line | Axe scans one page state at a time and does not follow focus |
 | a11y-reviewer | Arrow keys between cart lines were never built, though required since phase 1 | No test asked for them |
 | a11y-reviewer | The Talk panel could not be reached by keyboard; page changes were not announced; symbols ("right arrow") were read aloud; the store tab title still said "Step 2" | Lint and axe passed all of these |
-| a11y-reviewer | Setup puts focus on its main button, not the h1; a 401 console error on the login page | **Not fixed yet.** Setup's focus is a deliberate design choice; both need the user's decision |
-| rules-auditor | The repo returns "not found" on GitHub; `main` holds no code; the write-up and video script are empty; the hooks are not committed | Nobody had checked the submission side |
+| a11y-reviewer | Setup puts focus on its main button, not the h1; a 401 console error on the login page | Both fixed in phase 3 (F12): every page moves focus to its h1 (`usePageHeading`), and the login page no longer calls `/api/session` unless the `vm_signed_in` cookie is set |
+| rules-auditor | The repo returns "not found" on GitHub; `main` holds no code; the write-up and video script were empty; the hooks were not committed | Nobody had checked the submission side. The write-up (`submission.md`), video script (`video.md`) and root `README.md` were then written from these findings |
 | context-gatherer sub-agent | The allergy bug had 3 causes: old conversation lines, a save during a turn being overwritten, and the model being able to claim it saved allergies | The saved list was correct, so the bug looked impossible from the outside |
 | Analyze Requirements (spec) | 9 gaps in phase 1, including concurrent room joins and an allergy change during a turn | They were between requirements, not inside one |
 | Hook tests | 4 holes in the guards themselves (`git push -f`, `root/../other`, a pattern that blocked `git status`, `git checkout --` not blocked) | Tested before the hooks were turned on |

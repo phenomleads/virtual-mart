@@ -83,7 +83,7 @@ export class PushToTalkController {
     const isPtt = e.code === "KeyF" || e.code === "KeyJ";
     const modifier = e.ctrlKey || e.metaKey || e.altKey || e.shiftKey;
     if (isPtt && !modifier && !isTyping(e.target)) e.preventDefault(); // stop Quick Nav and page find
-    this.#feed({ type: "keydown", code: e.code, repeat: e.repeat, modifier, typing: isTyping(e.target) });
+    this.#feed({ type: "keydown", code: e.code, repeat: e.repeat, modifier, meta: e.metaKey || e.key === "Meta", typing: isTyping(e.target) });
   }
 
   #feed(event: PttEvent): void {

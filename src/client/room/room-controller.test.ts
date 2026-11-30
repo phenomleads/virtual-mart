@@ -66,9 +66,10 @@ beforeEach(() => {
   mockMeeting.join.mockReset().mockResolvedValue(undefined);
   mockMeeting.leave.mockReset().mockResolvedValue(undefined);
   fakeAudioEl.remove.mockReset();
-  vi.spyOn(api, "roomToken").mockResolvedValue({
+    vi.spyOn(api, "roomToken").mockResolvedValue({
     ok: true,
     token: "tok",
+    visit: 7,
     room: {
       key: "pub_M5V_1000",
       kind: "public",
@@ -129,8 +130,48 @@ describe("RoomController post-release leave and mic selection", () => {
 
     // Leaves cleanly once ROOM_AFTER_RELEASE_MS elapses and notifies after meeting.leave() settles.
     await vi.advanceTimersByTimeAsync(100);
+    expect(api.roomLeave).toHaveBeenCalledWith(7);
     expect(mockMeeting.leave).toHaveBeenCalledTimes(1);
     expect(onAfterReleaseLeave).toHaveBeenCalledTimes(1);
+    expect(ctrl.isIn).toBe(false);
+    ctrl.dispose();
+  });
+
+  it("fires roomLeave synchronously before awaiting meeting.leave so pagehide still notifies the server", async () => {
+    const order: string[] = [];
+    vi.spyOn(api, "roomLeave").mockImplementation(async (visit) => {
+      order.push(`roomLeave:${String(visit)}`);
+      return { ok: true };
+    });
+    mockMeeting.leave.mockImplementation(async () => {
+      await Promise.resolve();
+      order.push("meeting.leave");
+    });
+    const { ctrl } = makeController();
+    expect(await ctrl.join()).toBe(true);
+    await ctrl.leave();
+    expect(order).toEqual(["roomLeave:7", "meeting.leave"]);
+    ctrl.dispose();
+  });
+
+  it("cancels an in-flight join if leave() runs before meeting.join resolves", async () => {
+    let finishJoin!: () => void;
+    mockMeeting.join.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishJoin = resolve;
+        }),
+    );
+    const { ctrl } = makeController();
+    const joining = ctrl.join();
+    await Promise.resolve();
+    await Promise.resolve();
+    // User releases J or hides tab while WebRTC join is still in flight.
+    await ctrl.leave();
+    finishJoin();
+    expect(await joining).toBe(false);
+    expect(api.roomLeave).toHaveBeenCalledWith(7);
+    expect(mockMeeting.leave).toHaveBeenCalledTimes(1);
     expect(ctrl.isIn).toBe(false);
     ctrl.dispose();
   });

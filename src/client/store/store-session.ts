@@ -134,6 +134,7 @@ export class StoreSession {
   readonly announcer = new Announcer();
   readonly room: RoomController;
   #roomHolding = false;
+  #roomHoldSeq = 0;
   /** The latest load of the shopper's room (refreshRoom), so J can wait for it right after the page opens. */
   #roomLoading: Promise<void> = Promise.resolve();
   #roomSeq = 0;
@@ -237,6 +238,7 @@ export class StoreSession {
       if (!this.#open || state === "granted") return;
       this.#endCall();
       this.#roomHolding = false;
+      this.#roomHoldSeq += 1;
       void this.room.leave();
       this.#onMicLost();
     });
@@ -255,6 +257,7 @@ export class StoreSession {
     this.#unwatchPerm = null;
     this.#endCall();
     this.#roomHolding = false;
+    this.#roomHoldSeq += 1;
     this.#pendingRoomDisableCue = null;
     void this.room.leave(); // Requirement 14.4: leave the block party when the page closes
     this.#keys?.dispose();
@@ -553,17 +556,21 @@ export class StoreSession {
       return;
     }
     this.#roomHolding = true; // set first: a mic button press checks it right after this call starts
+    const seq = ++this.#roomHoldSeq;
+    const activeHold = () => this.#open && this.#roomHolding && seq === this.#roomHoldSeq;
     // Each room has its own block party; outside a room there is nobody to talk to (Addendum A item 14).
     if (!this.room.isIn && !this.#snap.myRoom) {
       await this.#roomLoading; // J pressed while the page was still loading the room
       if (!this.#snap.myRoom) {
-        this.#roomHolding = false;
-        this.#clearButton();
-        this.#problem(NO_ROOM_TEXT);
-        void this.refreshRoom(); // in case a room was entered on the dashboard since the last check
+        if (seq === this.#roomHoldSeq) {
+          this.#roomHolding = false;
+          this.#clearButton();
+          this.#problem(NO_ROOM_TEXT);
+          void this.refreshRoom(); // in case a room was entered on the dashboard since the last check
+        }
         return;
       }
-      if (!this.#roomHolding) return; // released while the room loaded
+      if (!activeHold()) return; // released while the room loaded
     }
     this.#timers.clear("room-disable-cue");
     this.#pendingRoomDisableCue = null;
@@ -577,24 +584,26 @@ export class StoreSession {
       this.#setStage("room-joining");
       const joined = await this.room.join();
       if (!joined) {
-        const stillHolding = this.#roomHolding;
-        this.#roomHolding = false;
-        if (this.#snap.buttonTalk === "J") this.#clearButton();
-        if (stillHolding) {
-          if (this.#snap.stage === "room-joining" || this.#snap.stage === "room-talking") this.#update({ stage: "ready" });
-          this.announcer.endQuiet(null);
+        if (seq === this.#roomHoldSeq) {
+          const stillHolding = this.#roomHolding;
+          this.#roomHolding = false;
+          if (this.#snap.buttonTalk === "J") this.#clearButton();
+          if (stillHolding) {
+            if (this.#snap.stage === "room-joining" || this.#snap.stage === "room-talking") this.#update({ stage: "ready" });
+            this.announcer.endQuiet(null);
+          }
         }
         return;
       }
-      if (!this.#roomHolding) {
-        void this.room.leave();
+      if (!activeHold()) {
+        if (!this.#roomHolding) void this.room.leave();
         return;
       }
     }
     // The microphone and the room's sound turn on only after the cue has finished (10.4).
     await say("block party enabled");
-    if (!this.#roomHolding) {
-      void this.room.leave();
+    if (!activeHold()) {
+      if (!this.#roomHolding) void this.room.leave();
       return;
     }
     this.room.hold();
@@ -605,6 +614,7 @@ export class StoreSession {
     if (this.#snap.buttonTalk === "J") this.#clearButton();
     if (!this.#roomHolding) return;
     this.#roomHolding = false;
+    this.#roomHoldSeq += 1;
     const cue = reason === "cap" ? "block party disabled. That's 10 minutes of talking. Hold J again to keep talking." : "block party disabled";
     if (this.room.getSnapshot().talking) {
       // Option 2B: mute immediately and leave RealtimeKit after ROOM_AFTER_RELEASE_MS (2 s), then announce
@@ -720,6 +730,7 @@ export class StoreSession {
     this.#endCall();
     this.#clearButton();
     this.#roomHolding = false;
+    this.#roomHoldSeq += 1;
     void this.room.leave();
     this.#client.disconnect(); // no automatic reconnect while paused
     this.#update({ connected: false });
@@ -740,6 +751,7 @@ export class StoreSession {
       this.#endCall();
       this.#clearButton();
       this.#roomHolding = false;
+      this.#roomHoldSeq += 1;
       void this.room.leave(); // no one listens in a hidden tab; rejoin with J (cost, D37)
       this.#roomSeq += 1; // a room load still in flight must not start the room timers again
       this.#timers.clear("room-clock"); // set again by refreshRoom() on reconnect

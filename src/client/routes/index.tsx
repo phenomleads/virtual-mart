@@ -24,6 +24,10 @@ export const Route = createFileRoute("/")({
     if (perm === "denied" || perm === "prompt" || !setupPass.passed(session.username)) {
       throw redirect({ to: "/setup" });
     }
+    const profile = await api.profile();
+    if (!profile.ok || !profile.address) {
+      throw redirect({ to: "/dashboard" });
+    }
     return { username: session.username };
   },
   component: StorePage,

@@ -52,11 +52,47 @@
   color: var(--d-on-gold);
   white-space: nowrap;
 }
+.stage .new-order-btn.locked {
+  font-size: 23px;
+  background: var(--d-panel-2);
+  color: var(--d-muted);
+  border-color: var(--d-edge);
+  border-style: dashed;
+}
+
+/* Skip link: visually hidden until keyboard focus, then prominent at top left of Stage */
+.stage a.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 16px;
+  z-index: 10;
+  padding: 12px 20px;
+  border-radius: 14px;
+  border: 3px solid var(--d-gold-edge);
+  background: var(--d-gold);
+  color: var(--d-on-gold);
+  font-size: 22px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.stage a.skip-link:focus,
+.stage a.skip-link:focus-visible {
+  left: 16px;
+}
 
 /* City switcher and unified Start a room form */
 .stage fieldset.city-tabs {
   border: 0;
   padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.stage fieldset.city-tabs legend {
+  font-size: 19px;
+  padding: 0;
+  color: var(--d-text);
+}
+.city-btn-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
@@ -83,20 +119,158 @@
   border-color: var(--d-edge);
 }
 
-/* Rooms: a 2-column grid of cards; rows size to max-content so cards never overlap, scrolling when needed */
+/* Rooms column scroll box: holds delivery address form/summary, active room banner, room cards, and Start a room */
+.rooms-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: scroll;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 8px;
+  padding-bottom: 6px;
+}
+
+/* Case B: unified delivery address + closest hub card inside .rooms-scroll */
+.addr-card {
+  background: var(--d-card);
+  border: 2px solid var(--d-gold-edge);
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 9px 12px;
+}
+.addr-card .full-span {
+  grid-column: 1 / 3;
+}
+.addr-card h3 {
+  font-size: 22px;
+  color: var(--d-gold);
+  margin: 0;
+}
+.addr-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--d-text);
+}
+.stage .addr-card input[type="text"],
+.stage .addr-card select {
+  width: 100%;
+  min-width: 0;
+  margin-top: 0;
+  font-size: 19px;
+  padding: 7px 11px;
+  border: 2px solid var(--d-input-edge);
+  border-radius: 10px;
+  background: var(--d-input);
+  color: var(--d-text);
+}
+.postal-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.postal-row input {
+  flex: 1;
+}
+.stage .postal-row button {
+  font-size: 18px;
+  font-weight: 800;
+  padding: 7px 12px;
+  white-space: nowrap;
+}
+.hub-match-pill {
+  background: var(--d-coupon-bg);
+  border: 2px solid var(--d-coupon);
+  color: var(--d-coupon);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 17px;
+  font-weight: 700;
+}
+.addr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.stage .save-addr-btn {
+  font-size: 21px;
+  font-weight: 800;
+  padding: 9px 16px;
+  background: var(--d-gold);
+  border: 2px solid var(--d-gold-edge);
+  color: var(--d-on-gold);
+}
+.addr-saved-bar {
+  background: var(--d-card);
+  border: 2px solid var(--d-coupon);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.addr-saved-bar p {
+  font-size: 19px;
+  line-height: 1.35;
+}
+.addr-saved-bar strong {
+  color: var(--d-gold);
+}
+.addr-saved-bar .hub-tag {
+  color: var(--d-coupon);
+  font-weight: 800;
+}
+
+/* Public rooms | Private rooms tab bar aligned with the 2-column city buttons and address bar above */
+.room-type-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.stage .room-type-tab {
+  font-size: 20px;
+  font-weight: 800;
+  padding: 9px 12px;
+  color: var(--d-muted);
+  background: var(--d-panel-2);
+  border: 2px solid var(--d-edge);
+  border-radius: 12px;
+}
+.stage .room-type-tab[aria-selected="true"]:not(:disabled) {
+  background: var(--d-gold);
+  border-color: var(--d-gold-edge);
+  color: var(--d-on-gold);
+}
+.stage .room-type-tab:disabled {
+  background: var(--d-panel-2);
+  color: var(--d-muted);
+  border-color: var(--d-edge);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+.room-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Rooms: a 2-column grid of cards inside .rooms-scroll; rows size to max-content so cards never overlap */
 .room-grid {
   list-style: none;
   margin: 0;
   padding: 0;
-  flex: 1;
-  min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-auto-rows: max-content;
   gap: 12px;
   align-content: start;
-  overflow-y: auto;
-  padding-right: 4px;
 }
 .radius-map {
   width: 112px;
@@ -144,72 +318,111 @@
   padding: 8px 14px;
 }
 .private-create-box {
-  margin-top: 10px;
+  margin-top: 2px;
+}
+.stage .private-create-box > .room-btn {
+  margin-top: 0;
 }
 .private-form {
   background: var(--d-card);
   border: 2px solid var(--d-edge);
   border-radius: 16px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 10px 12px;
 }
 .private-form .full-span {
   grid-column: 1 / 3;
 }
-.private-form label {
+.private-form label:not(.choice) {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 18px;
+  gap: 6px;
+  font-size: 19px;
   font-weight: 700;
   color: var(--d-text);
 }
-.stage .private-form input,
+.stage .private-form input[type="text"],
 .stage .private-form select {
   min-width: 0;
   width: 100%;
-  font-size: 19px;
-  padding: 8px 10px;
+  margin-top: 0;
+  font-size: 20px;
+  padding: 8px 12px;
   border: 2px solid var(--d-input-edge);
   border-radius: 10px;
   background: var(--d-input);
   color: var(--d-text);
 }
-.room-type-fieldset {
-  padding: 8px 10px;
-}
-.room-type-fieldset legend {
-  font-size: 18px;
-}
-.room-type-radios {
-  display: grid;
-  gap: 4px;
-}
-.room-type-radios .choice {
-  font-size: 17px;
-  font-weight: 400;
-}
 .private-form-actions {
   grid-column: 1 / 3;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
+  margin-top: 2px;
+}
+.stage .private-form-actions .room-btn {
+  margin-top: 0;
+  font-size: 22px;
+  padding: 10px 18px;
 }
 .room-card {
   background: var(--d-card);
   border: 2px solid var(--d-edge);
   border-radius: 18px;
-  padding: 14px 16px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
+}
+.room-card.hub-priority {
+  border: 3px solid var(--d-gold-edge);
 }
 .room-card.mine {
   border: 5px double var(--d-gold-edge);
 }
-.room-card h3 {
+.room-card.create-private-card {
+  border: 2px dashed var(--d-gold-edge);
+}
+.room-card.create-private-expanded {
+  grid-column: 1 / -1;
+  border: 2px solid var(--d-gold-edge);
+}
+.create-private-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.create-plus-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--d-gold);
+  color: var(--d-on-gold);
+  border: 2px solid var(--d-gold-edge);
   font-size: 30px;
+  font-weight: 900;
+  line-height: 1;
+  flex: none;
+}
+.room-ready-clock {
+  font-size: 25px;
+  font-weight: 800;
+  color: var(--d-text);
+}
+.room-ready-clock .sub {
+  display: block;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--d-muted);
+}
+.room-card h3 {
+  font-size: 27px;
 }
 .chip {
   display: inline-block;
@@ -271,9 +484,9 @@
 }
 .stage .room-btn {
   margin-top: auto;
-  font-size: 24px;
+  font-size: 21px;
   font-weight: 800;
-  padding: 10px 14px;
+  padding: 9px 12px;
 }
 
 /* Orders */
@@ -283,7 +496,8 @@
   padding: 0;
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow-y: scroll;
+  padding-right: 8px;
   display: grid;
   gap: 12px;
   align-content: start;
@@ -298,6 +512,8 @@
 .allergy-form {
   flex: 1;
   min-height: 0;
+  overflow-y: scroll;
+  padding-right: 8px;
   display: flex;
   flex-direction: column;
   gap: 12px;

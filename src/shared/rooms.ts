@@ -24,23 +24,29 @@ export type CuratedArea = {
   neighborhood: string;
   /** Default display name for a public room, e.g. "Downtown Toronto (M5V)". */
   name: string;
+  lat: number;
+  lng: number;
 };
 
 export const CURATED_AREAS: readonly CuratedArea[] = [
-  // Toronto (Ontario)
-  { code: "M5V", city: "toronto", neighborhood: "Downtown Toronto", name: "Downtown Toronto (M5V)" },
-  { code: "M4E", city: "toronto", neighborhood: "The Beaches", name: "The Beaches (M4E)" },
-  { code: "M2N", city: "toronto", neighborhood: "North York", name: "North York (M2N)" },
-  { code: "M1P", city: "toronto", neighborhood: "Scarborough", name: "Scarborough (M1P)" },
-  { code: "M9A", city: "toronto", neighborhood: "Etobicoke", name: "Etobicoke (M9A)" },
-  { code: "M9V", city: "toronto", neighborhood: "Rexdale", name: "Rexdale (M9V)" },
-  // San Francisco (California)
-  { code: "94103", city: "san-francisco", neighborhood: "SoMa", name: "SoMa (94103)" },
-  { code: "94110", city: "san-francisco", neighborhood: "Mission District", name: "Mission District (94110)" },
-  { code: "94122", city: "san-francisco", neighborhood: "Sunset District", name: "Sunset District (94122)" },
-  { code: "94123", city: "san-francisco", neighborhood: "Marina", name: "Marina (94123)" },
-  { code: "94132", city: "san-francisco", neighborhood: "Lake Merced", name: "Lake Merced (94132)" },
+  // Toronto (Ontario) — centroids from Statistics Canada 2021 Census FSA boundary file
+  { code: "M5V", city: "toronto", neighborhood: "Downtown Toronto", name: "Downtown Toronto (M5V)", lat: 43.6384, lng: -79.4043 },
+  { code: "M4E", city: "toronto", neighborhood: "The Beaches", name: "The Beaches (M4E)", lat: 43.6777, lng: -79.2945 },
+  { code: "M2N", city: "toronto", neighborhood: "North York", name: "North York (M2N)", lat: 43.7674, lng: -79.411 },
+  { code: "M1P", city: "toronto", neighborhood: "Scarborough", name: "Scarborough (M1P)", lat: 43.7622, lng: -79.2702 },
+  { code: "M9A", city: "toronto", neighborhood: "Etobicoke", name: "Etobicoke (M9A)", lat: 43.6659, lng: -79.5284 },
+  { code: "M9V", city: "toronto", neighborhood: "Rexdale", name: "Rexdale (M9V)", lat: 43.7427, lng: -79.5944 },
+  // San Francisco (California) — centroids from US Census Bureau 2024 ZCTA Gazetteer
+  { code: "94103", city: "san-francisco", neighborhood: "SoMa", name: "SoMa (94103)", lat: 37.773, lng: -122.4113 },
+  { code: "94110", city: "san-francisco", neighborhood: "Mission District", name: "Mission District (94110)", lat: 37.75, lng: -122.4152 },
+  { code: "94122", city: "san-francisco", neighborhood: "Sunset District", name: "Sunset District (94122)", lat: 37.7605, lng: -122.4839 },
+  { code: "94123", city: "san-francisco", neighborhood: "Marina", name: "Marina (94123)", lat: 37.802, lng: -122.434 },
+  { code: "94132", city: "san-francisco", neighborhood: "Lake Merced", name: "Lake Merced (94132)", lat: 37.7222, lng: -122.4841 },
 ] as const;
+
+export function curatedRoomArea(a: CuratedArea): RoomArea {
+  return { code: a.code, label: a.name, city: a.city, lat: a.lat, lng: a.lng };
+}
 
 export function isCityId(raw: string): raw is CityId {
   return raw === "toronto" || raw === "san-francisco";
@@ -76,6 +82,52 @@ export const ROOM_LAST_CALL_MS = 10 * 60 * 1000; // no new people in the last 10
 export const ROOM_LOG_MAX_LINES = 500;
 export const ROOM_LOG_KEEP_MS = 24 * 60 * 60 * 1000; // transcripts are deleted after 1 day (Requirement 15.7)
 export const PUBLIC_ROOM_OVERLAP_KM = 10; // no duplicate public room in the same area or within 10 km
+export const MAX_DELIVERY_DISTANCE_KM = 25; // max distance from shopper's FSA/ZIP to closest Toronto/SF hub
+
+export const STREET_MIN = 3;
+export const STREET_MAX = 120;
+export const STREET_ADDRESS_REFUSAL = "Enter a street address (3 to 120 characters). Any example street address works.";
+export const ADDRESS_REQUIRED_FOR_ROOM_REFUSAL = "Save your delivery address on your dashboard before joining or starting a room.";
+export const ADDRESS_REQUIRED_FOR_ORDER_REFUSAL = "Save your delivery address on your dashboard before placing an order.";
+
+export type DeliveryAddress = {
+  city: CityId;
+  street: string;
+  postalCode: string;
+  hubCode: string;
+  hubName: string;
+  distanceKm: number;
+  savedAt: number;
+};
+
+export type HubOption = {
+  code: string;
+  name: string;
+  neighborhood: string;
+  distanceKm: number;
+};
+
+/** Pre-filled sample delivery addresses so judges can test in one click or edit with Backspace. */
+export const SAMPLE_DELIVERY_ADDRESSES: Record<CityId, { street: string; postalCode: string; defaultHubCode: string }> = {
+  toronto: {
+    street: "123 Queen St W, Apt 4B",
+    postalCode: "M5H 2M9",
+    defaultHubCode: "M5V",
+  },
+  "san-francisco": {
+    street: "450 Hayes St, Apt 2A",
+    postalCode: "94102",
+    defaultHubCode: "94103",
+  },
+};
+
+export function normalizeStreetAddress(raw: string): { ok: true; street: string } | { ok: false; message: string } {
+  const street = raw.replace(/\s+/g, " ").trim();
+  if (street.length < STREET_MIN || street.length > STREET_MAX) {
+    return { ok: false, message: STREET_ADDRESS_REFUSAL };
+  }
+  return { ok: true, street };
+}
 
 export const ROOM_NAME_MIN = 3;
 export const ROOM_NAME_MAX = 40;

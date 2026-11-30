@@ -11,7 +11,7 @@ All features build on the phase 2 store and the neighborhood rooms (phase 2 Adde
 | Area codes and lookup | `src/shared/area-code.ts` (new), `src/shared/area-table.ts` (new, generated), `scripts/geo/build-area-table.py` (new) | 1, 2, 3 |
 | F1 Private rooms | `src/shared/rooms.ts`, `src/shared/geo.ts` (new), `src/server/registry.ts`, `realtime.ts`, `shopper-agent.ts`, `index.ts`, `routes/dashboard.tsx`, `dashboard-model.ts`, `dashboard/RadiusMap.tsx` (new) | 4-9 |
 | F2 Light and dark mode | `src/client/theme.ts` (new), `ThemeToggle.tsx` (new), `styles/tokens.css`, `routes/login.tsx`, `routes/setup.tsx`, `shared/conversation.ts`, `shared/protocol.ts`, vm-voice-a11y script | 10 |
-| F3 Catalog | `migrations/0005_catalog_expand.sql` (new), `scripts/cnf/build-nutrition-sql.py`, `scripts/art/draw-products.mjs` (new), `public/products/` | 11, 12 |
+| F3 Catalog | `migrations/0005_catalog_expand.sql` (new), `migrations/0006_product_images.sql` (new), `scripts/cnf/build-nutrition-sql.py`, `scripts/art/gen-products.mjs` (new), `public/products/` | 11, 12 |
 | F4 Block party link | `store/components.tsx` | 13 |
 | F5 Mic selector | `audio/mic-device.ts` (new), `push-to-talk-input.ts`, `setup-flow.ts`, `store-session.ts`, `room-controller.ts` | 14 |
 | F6 Permission listener | `setup/mic-check.ts`, `setup-flow.ts`, `store-session.ts` | 15 |
@@ -98,7 +98,7 @@ The dashboard footer shows one line: "Areas: Statistics Canada FSA boundary file
 
 ### Room ids and types (`src/shared/rooms.ts`)
 
-- Fixed rooms keep `RoomKey` (`downtown | north | west | east`) and the `RTK_ROOM_MEETINGS` map, unchanged (Requirement 4.1).
+- As built (Addendum A item A1), the 4 fixed rooms (`RoomKey`, `RTK_ROOM_MEETINGS`) are replaced by public rooms created on demand: `PublicRoomId` (`pub_<area>_<startedAt>`), `AnyRoomId = PublicRoomId | PrivateRoomId`, `isPublicRoomId`, and `CURATED_AREAS` (6 Toronto FSAs, 5 San Francisco ZIPs) with `areasForCity` and `curatedArea`. See "Public rooms (as built)" below.
 - A private room id is `p_<creator>_<startedAt>`.
 - New types and helpers:
   - `PrivateRoomId`, the template literal type `` `p_${string}` ``.
@@ -180,7 +180,15 @@ All routes sit behind the session check and parse their bodies with zod.
 - A full private card shows the name, the area label, a small RadiusMap, the clock, the seats and the Enter, Move or Leave button. The creator also gets an "Add a username" field.
 - An invite-only card says "Invite only, created by <creator>" and has no button.
 - When there are more than 4 cards, the room list scrolls and can take keyboard focus.
-- The success line of Requirement 4.8 goes through the dashboard StatusAnnouncer and `say()`.
+- The success line of Requirement 4.8 goes through the dashboard StatusAnnouncer only; the dashboard never uses `say()` (Addendum A item A8).
+- As built (Addendum A item A1), the bullets above are replaced by the three-step create flow below.
+
+### Public rooms (as built, Addendum A items A1-A3)
+
+- Registry tables: `public_rooms` (id, creator, name, area_code, area_label, lat, lng, started_at, ends_at) and `area_meetings (area_code PRIMARY KEY, meeting_id, created_at)`; a public hour is one `room_hours` row with the public id, so members, checkout, fee shares and the room log reuse the existing code.
+- `canCreatePublicRoom(username, area, now)` refuses a checked-out shopper and any new public room in the same area or within `PUBLIC_ROOM_OVERLAP_KM` (10 km, `distanceKm`) of an open one, naming that room; `createPublicRoom` then creates it, reusing or saving the area's meeting (at most 11).
+- Route `POST /api/rooms/public` (`{ area, name }`, behind the session check, zod). Private rooms keep `POST /api/rooms/private` and `/allow`.
+- Dashboard: inside `.rooms-scroll`, Step 1 Toronto / San Francisco switcher, Step 2 area `<select>` from `areasForCity`, Step 3 Public / Private `<select>`, then name (and invitees for private). Times show ET and PT.
 
 ### RadiusMap and `src/shared/geo.ts` (Requirement 8)
 
@@ -216,7 +224,7 @@ Both themes are available on every page: Login, Setup, Dashboard and Store (incl
 | Warning | #7A3300 on #FDEBD5 |
 | Coupon | #0B5A2E on #E3F4E8 |
 
-- One shared `ThemeToggle.tsx` button sits in the header of every page: the Login page header, the Setup page header, the dashboard top bar and the store top bar (also visible on Checkout) (Requirement 10.1). Its text names the mode it switches to: "Light mode" while dark is on, "Dark mode" while light is on. `aria-pressed` is true while light is on. It switches at once without a reload (Requirement 10.2). It announces "Light mode on" or "Dark mode on" once through the page's StatusAnnouncer and speaks it once through `speech.ts` (Requirement 10.3). A page without a StatusAnnouncer today gets one; no other live region is added (rule VA-1).
+- One shared `ThemeToggle.tsx` button sits in the header of every page: the Login page header, the Setup page header, the dashboard top bar and the store top bar (also visible on Checkout) (Requirement 10.1). Its text names the mode it switches to: "Light mode" while dark is on, "Dark mode" while light is on. `aria-pressed` is true while light is on. It switches at once without a reload (Requirement 10.2). It announces "Light mode on" or "Dark mode on" once through the page's StatusAnnouncer and, on every page except the dashboard, speaks it once through `speech.ts` (Requirement 10.3). The dashboard uses `<ThemeToggle speak={false} />`, so it never talks over VoiceOver or NVDA (Addendum A item A8). A page without a StatusAnnouncer today gets one; no other live region is added (rule VA-1).
 - Voice: `themeTalk(text)` in `conversation.ts` returns `"light"`, `"dark"` or `null`. Code answers it with no model call (Requirements 10.4, 10.5). The server sends `{ type: "vm_theme", theme }`. The page reports the current theme in `ptt_mode`, so an "already on" reply is correct.
 - Shapes and words show every state as in dark mode (Requirement 10.10).
 
@@ -231,13 +239,12 @@ Both themes are available on every page: Login, Setup, Dashboard and Store (incl
 - The migration has inserts only and no UPDATE or DELETE (Requirement 11.8). The live D1 database is exported to `.spike-out/backups/d1-before-0005-<date>.sql` first (Requirement 11.9).
 - Keywords are written by hand and checked against the ambiguity rules, for example "milk" versus "rice milk" (migration 0003).
 
-### Pictures (`scripts/art/draw-products.mjs`, Requirement 12)
+### Pictures (`scripts/art/gen-products.mjs`, Requirement 12)
 
-- Plain Node, no new dependency.
-- The script builds each SVG in code from simple shapes (jar, carton, bag, box, can, bottle, fruit, fish) on the existing dark-slate background.
-- It saves each picture as a 512x512 JPEG through the installed Chrome, using the existing playwright-core screenshot.
-- No text, numbers or logos (Requirement 12.3). No AI model and no 3D (Requirement 12.4).
-- `manifest.json` gets one entry per picture with the script name, the date and the licence "own work, repository licence" (Requirement 12.6).
+- The script generates each picture with FLUX.1 schnell on Workers AI, with the same studio prompt style and dark-slate background as the first 10, saved as a 512x512 JPEG in `public/products/` (user decision; it replaced the planned code-drawn `draw-products.mjs`).
+- `migrations/0006_product_images.sql` sets the image file for the 20 new products.
+- No text, numbers or logos in the prompts or pictures (Requirement 12.3). No 3D (Requirement 12.4).
+- `manifest.json` gets one entry per picture with the script, the model, the date and the licence (Requirement 12.6).
 - The 10 existing FLUX files are not touched (Requirement 12.5).
 
 ## F4 Block party link (Requirement 13)
@@ -313,6 +320,9 @@ Both themes are available on every page: Login, Setup, Dashboard and Store (incl
 | Mic list | `devicechange` event | No timer | Dispose |
 | Permission | `change` event | No timer | Dispose |
 | Meeting creation | Worker create route | Once per creator ever, at most 15 | Not needed |
+| Public area meetings (`area_meetings`) | Worker public route | Once per curated area ever, at most 11 | Not needed |
+| Leave after J release (`ROOM_AFTER_RELEASE_MS`) | RoomController TimerRegistry | 2 s, one-shot | `cancelPendingLeave()`, `hold()`, `leave()` |
+| Server removal from the voice chat | ShopperAgent `leaveRoom(visit)` on `POST /api/room/leave`, and `closeIdleConnections()` | RealtimeKit `kick()`, one call, never retried | Not needed |
 
 The cost-auditor runs before and after each deploy (Requirements 21.4, 21.5).
 

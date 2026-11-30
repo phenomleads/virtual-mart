@@ -1,6 +1,6 @@
 // Shared steps for the real-Chrome end-to-end scripts (idle-chrome.mjs, store-browser.mjs): launch the
-// installed Google Chrome with a fake microphone that plays a WAV file, sign in, pass the 2-step setup and
-// wait until the store is ready. playwright-core 1.65.0 (Apache-2.0), channel "chrome": no browser download.
+// installed Google Chrome with a fake microphone that plays a WAV file, sign in, pass the 2-step setup when
+// routed there, and wait until the store is ready. playwright-core 1.65.0 (Apache-2.0), channel "chrome".
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -28,30 +28,87 @@ export async function launchChrome(wav) {
   return chromium.launch({ channel: "chrome", headless: process.env.HEADED !== "1", args });
 }
 
-/** Sign in; the dashboard opens (D92). */
+/** Complete the 2-step microphone recording check when routed to /setup. */
+async function completeSetup(page, log) {
+  await page.getByRole("button", { name: /Start the microphone check|Check again|Start recording/ }).first().waitFor({ timeout: 15_000 });
+  const startCheck = page.getByRole("button", { name: /Start the microphone check|Check again/ });
+  if (await startCheck.isVisible()) await startCheck.click();
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await page.waitForTimeout(3_000);
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await page.getByRole("button", { name: "Play my recording" }).click();
+  const finish = page.getByRole("button", { name: /^I heard my voice:/ });
+  await page.waitForFunction(
+    () => [...document.querySelectorAll("button")].some((b) => b.textContent?.startsWith("I heard my voice") && !b.disabled),
+    null,
+    { timeout: 30_000 },
+  );
+  await finish.click();
+  log("setup passed");
+}
+
+/** Sign in; new users complete /setup?next=dashboard first, then land on /dashboard (Option 1B). */
 export async function signIn(page, user, password, log) {
   await page.goto(`${BASE}/login`);
   await page.getByLabel(/Your name for the store/).fill(user);
   await page.getByLabel("Site password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL(/\/dashboard/);
+  await page.waitForURL(/\/(dashboard|setup)/);
+  if (new URL(page.url()).pathname === "/setup") {
+    await completeSetup(page, log);
+    await page.waitForURL(/\/dashboard/);
+  }
   await page.getByRole("heading", { name: "Neighborhood rooms" }).waitFor();
+  await page.locator("#delivery-street, .addr-saved-bar").first().waitFor({ timeout: 15_000 });
   log("signed in");
 }
 
-/** On the dashboard: take a place in a room (for example "Toronto West") unless already in it. */
-export async function enterRoom(page, roomName, log) {
+/** Ensure a delivery address (and optional hubCode) is saved on /dashboard using the pre-filled sample text. */
+export async function ensureAddress(page, log, city = "toronto", hubCode) {
+  const cityBtnName = city === "san-francisco" ? "San Francisco (California)" : "Toronto (Ontario)";
+  const cityBtn = page.getByRole("button", { name: cityBtnName });
+  if ((await cityBtn.getAttribute("aria-pressed")) !== "true") {
+    await cityBtn.click();
+  }
+
+  const savedBar = page.locator(".addr-saved-bar");
+  if (await savedBar.isVisible()) {
+    if (!hubCode || (await savedBar.innerText()).includes(`(${hubCode})`)) return;
+    await page.getByRole("button", { name: "Edit address" }).click();
+  }
+
+  await page.locator("#delivery-street").waitFor({ timeout: 10_000 });
+  if (hubCode) {
+    await page.locator("#delivery-hub-select").selectOption(hubCode);
+  }
+  await page.getByRole("button", { name: "Save delivery address" }).click();
+  await savedBar.waitFor({ timeout: 15_000 });
+  log(`saved ${city} delivery address${hubCode ? ` (${hubCode})` : ""}`);
+}
+
+/** On the dashboard: save matching address/hub, switch to Public rooms tab, and enter/start `roomName` on Card #1. */
+export async function enterRoom(page, roomName = "Downtown Toronto (M5V)", log) {
+  const codeMatch = /\(([A-Z0-9]{3,5})\)/.exec(roomName);
+  const areaCode = codeMatch?.[1] ?? "M5V";
+  const city = /^\d/.test(areaCode) ? "san-francisco" : "toronto";
+  await ensureAddress(page, log, city, areaCode);
+
+  const pubTab = page.getByRole("tab", { name: /^Public rooms/ });
+  if ((await pubTab.getAttribute("aria-selected")) !== "true") {
+    await pubTab.click();
+  }
+
   const card = page.locator("li.room-card", { hasText: roomName }).first();
-  await card.waitFor();
+  await card.waitFor({ timeout: 10_000 });
   if ((await card.innerText()).includes("Your room")) return log(`already in ${roomName}`);
-  await card.getByRole("button", { name: new RegExp(`^(Enter|Move to) ${roomName}$`) }).click();
-  await page.locator("li.room-card.mine", { hasText: roomName }).waitFor({ timeout: 10_000 });
+
+  await card.getByRole("button", { name: /^(Enter|Move to) / }).click();
+  await page.locator("li.room-card.mine").first().waitFor({ timeout: 15_000 });
   log(`entered ${roomName}`);
 }
 
 /**
- * Sign in, pass setup (record, play back, confirm) and wait until the store page says it is ready.
- * `room`: a room to enter on the dashboard first (shared delivery and block party).
+ * Sign in, optionally enter/start `room` on the dashboard, and open the store page until ready.
  */
 export async function openStore(page, user, password, log, room) {
   await signIn(page, user, password, log);
@@ -59,26 +116,25 @@ export async function openStore(page, user, password, log, room) {
   await goToStore(page, log);
 }
 
-/** From the dashboard: New order, the 2-step setup, and wait until the store is ready. */
+/** From the dashboard: ensure address is saved, click New order, run /setup if routed there, and wait until store is ready. */
 export async function goToStore(page, log) {
-  await page.getByRole("button", { name: "New order: go to the store" }).click();
-  await page.waitForURL(/\/setup/);
+  if (await page.locator("#delivery-street").isVisible()) {
+    await ensureAddress(page, log);
+  }
+  await page.getByRole("button", { name: /New order: go to the store/ }).click();
+  // Wait for either Setup's heading or Store's ready/start prompt so async beforeLoad redirects settle cleanly.
+  const setupHeading = page.getByRole("heading", { name: "Before you shop: check your microphone" });
+  const storePrompt = page.locator("p, button").filter({ hasText: /Ready\. Hold F|Press any key to start shopping|Start shopping/ }).first();
+  await Promise.race([
+    setupHeading.waitFor({ timeout: 20_000 }),
+    storePrompt.waitFor({ timeout: 20_000 }),
+  ]);
+  if (await setupHeading.isVisible()) {
+    await completeSetup(page, log);
+    await page.waitForURL((u) => u.pathname === "/");
+  }
 
-  await page.getByRole("button", { name: /Start the microphone check|Check again/ }).click();
-  await page.getByRole("button", { name: "Start recording" }).click();
-  await page.waitForTimeout(3_000);
-  await page.getByRole("button", { name: "Stop recording" }).click();
-  await page.getByRole("button", { name: "Play my recording" }).click();
-  const enter = page.getByRole("button", { name: "I heard my voice: enter the store" });
-  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent?.startsWith("I heard my voice") && !b.disabled), null, { timeout: 30_000 });
-  await enter.click();
-  await page.waitForURL((u) => u.pathname === "/");
-  log("setup passed");
-
-  // Coming from setup, the click there counts as a user action, so the store usually starts by itself;
-  // Start shopping only shows when Chrome blocked the opening message.
-  // p and button only: the hidden screen-reader line (role="status") says the same words and is never visible.
-  await page.locator("p, button").filter({ hasText: /Ready\. Hold F|Press any key to start shopping|Start shopping/ }).first().waitFor({ timeout: 30_000 });
+  await storePrompt.waitFor({ timeout: 30_000 });
   const start = page.getByRole("button", { name: "Start shopping" });
   if (await start.isVisible()) {
     await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent === "Start shopping" && !b.disabled), null, { timeout: 30_000 });

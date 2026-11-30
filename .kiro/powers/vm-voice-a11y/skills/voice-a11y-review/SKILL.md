@@ -68,12 +68,13 @@ mise exec node@24 -- pnpm run lint   # eslint-plugin-jsx-a11y: alt text, labels,
   --text: #1a1a1a;
   --surface: #ffffff;
   --focus: #0050b3;
+  /* contrast: --text on --surface body */     /* body text, needs 4.5:1 (warns below 7:1 AAA) */
   /* contrast: --text on --surface */          /* normal text, needs 4.5:1 */
   /* contrast: --focus on --surface ui */      /* non-text (1.4.11) or large text, needs 3:1 */
 }
 ```
 
-A pair below its threshold, or naming an unknown token, is an error.
+A pair below its AA threshold (4.5:1 for text/body, 3:1 for `ui`/`large`), or naming an unknown token, is an error. A pair marked `body` that meets 4.5:1 but is below 7:1 (WCAG 2.1 AAA) is reported as a warning.
 
 **Canonical fix text:** `Pick token colours that reach 4.5:1 (text) or 3:1 (large text, controls)`
 

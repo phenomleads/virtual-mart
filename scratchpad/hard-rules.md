@@ -36,7 +36,7 @@ An Eligible Individual may join more than one Team or Organization and an Eligib
 
 The Hackathon IS NOT open to: 
 
-Individuals who are residents of, or Organizations domiciled in, a country, state, province or territory where the laws of the United States or local law prohibits participating or receiving a prize in the Hackathon (including, but not limited to the province of Quebec, Argentina, Australia, Brazil, Italy, Philippines, Russia, Cuba, Iran, North Korea, Syria, Belarus, the region of Crimea, the so-called Donetsk People’s Republic region (DNR), the so-called Luhansk People’s Republic region (LNR), the United Arab Emirates and any other country which is comprehensively sanctioned by the U.S. Treasury’s Office of Foreign Assets Control) 
+Individuals who are residents of, or Organizations domiciled in, a country, state, province or territory where the laws of the United States or local law prohibits participating or receiving a prize in the Hackathon (including, but not limited to the province of Quebec, Argentina, Brazil, Italy, Philippines, Russia, Cuba, Iran, North Korea, Syria, Belarus, the region of Crimea, the so-called Donetsk People’s Republic region (DNR), the so-called Luhansk People’s Republic region (LNR), the United Arab Emirates and any other country which is comprehensively sanctioned by the U.S. Treasury’s Office of Foreign Assets Control) 
 Organizations involved with the design, production, paid promotion, execution, or distribution of the Hackathon, including the Sponsor and Administrator (“Promotional Entities”).
 Employees, representatives and agents** of such Promotion Entities, and all members of their immediate family or household*
 Any other individual involved with the design, production, promotion, execution, or distribution of the Hackathon, and each member of their immediate family or household*
@@ -429,3 +429,9 @@ SOME JURISDICTIONS DO NOT ALLOW THE LIMITATIONS OR EXCLUSION OF LIABILITY FOR IN
 
 14. Additional Terms
 Please review the Devpost Terms of Service at https://info.devpost.com/terms for additional rules that apply to your participation in the Hackathon and more generally your use of the Hackathon Website. Such Terms of Service are incorporated by reference into these Official Rules, including that the term "Poster" in the Terms of Service shall mean the same as "Sponsor" in these Official Rules. If there is a conflict between the Terms of Service and these Official Rules, these Official Rules shall control with respect to this Hackathon only.
+
+ 
+
+15. Entrant’s Personal Information
+Information collected from Entrants is subject to Devpost’s Privacy Policy, which is available at https://info.devpost.com/privacy.
+

@@ -68,5 +68,145 @@
     "steps": 8,
     "prompt": "a plain white 1.89 liter carton of rice drink with a blank label, a glass of white drink beside it, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
     "generated": "2026-11-07T14:35:04.771Z"
+  },
+  "apple-gala.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "four shiny red and golden-yellow striped Gala apples clustered together, no sticker, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:12:50.034Z"
+  },
+  "carrots-bag.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a neat bundle of whole fresh bright orange carrots with short green stems on a clean surface, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:12:50.034Z"
+  },
+  "spinach-baby.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "fresh tender green baby spinach leaves heaped in a plain round white ceramic bowl, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:12:50.034Z"
+  },
+  "sour-cream.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a plain round white ceramic bowl filled with thick smooth white sour cream, swirls on top, clean surface, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:12:50.034Z"
+  },
+  "yogurt-plain.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a plain round white ceramic bowl filled with thick creamy plain white Greek yogurt, clean surface, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:12:50.034Z"
+  },
+  "soy-drink.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a plain unprinted white 1.89 liter carton of soy drink with no label and a clear glass of creamy off-white soy drink beside it, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:12:50.034Z"
+  },
+  "bagels-plain.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "three golden-brown baked bagels topped with toasted sesame seeds stacked on a plain wooden board, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:12:50.034Z"
+  },
+  "muffins-blueberry.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "three golden-topped bakery blueberry muffins bursting with dark blueberries on a plain white plate, plain paper liners, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:12:50.034Z"
+  },
+  "banana-bunch.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a bunch of four bright yellow ripe bananas with completely plain smooth yellow peel, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:14:13.976Z"
+  },
+  "salmon-sockeye-canned.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "flaked cooked pink-red wild sockeye salmon pieces heaped in a plain small round white ceramic bowl, clean surface, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:14:16.973Z"
+  },
+  "chicken-breast.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "sliced grilled herb chicken arranged on a plain round white ceramic dish with a sprig of rosemary, culinary food photo, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:24:30.712Z"
+  },
+  "shrimp-frozen.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "pink shrimp arranged neatly on crushed ice in a plain round white ceramic bowl, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:18:09.698Z"
+  },
+  "peas-frozen.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "plump bright green sweet peas heaped in a plain round white ceramic bowl, slight frost, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:18:12.939Z"
+  },
+  "blueberries-frozen.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "plump dark indigo wild blueberries with a light dusty frost heaped in a plain round white ceramic bowl, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:18:15.900Z"
+  },
+  "tahini-sesame.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "an open clear unprinted glass jar full of smooth creamy beige sesame tahini paste, plain glass with nothing printed, a small spoonful of sesame seeds in front, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:18:19.031Z"
+  },
+  "mustard-dijon.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "an open clear unprinted glass jar full of smooth golden-yellow Dijon mustard, plain glass with nothing printed, a few whole mustard seeds in front, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:18:21.766Z"
+  },
+  "pasta-fresh.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "two nests of fresh golden-yellow egg fettuccine pasta ribbons resting on a plain wooden board, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:18:24.676Z"
+  },
+  "apricots-dried.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "plump bright orange dried apricot halves heaped in a plain round white ceramic bowl, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:18:27.452Z"
+  },
+  "crackers-soda.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "a neat stack of crisp golden square saltine soda crackers with tiny salt crystals on a plain white plate, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:18:30.551Z"
+  },
+  "walnuts-shelled.jpg": {
+    "model": "@cf/black-forest-labs/flux-1-schnell",
+    "licence": "Apache-2.0 (model); output owned by Virtual Mart",
+    "steps": 8,
+    "prompt": "shelled golden-brown walnut halves and pieces heaped in a small plain wooden bowl, studio product photo for a grocery store, single item centered, soft warm light, plain dark slate gray background, photorealistic, no text, no letters, no numbers, no logo, blank label",
+    "generated": "2026-11-24T13:18:33.481Z"
   }
 }

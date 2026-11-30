@@ -22,6 +22,26 @@ const PRODUCTS = {
   "granola-honey-almond": "a small bowl of honey almond granola clusters with whole almonds, a blank kraft paper pouch behind it",
   "tofu-firm": "a white block of firm tofu with a few cubes cut, on a plain round white plate, clean surface",
   "rice-beverage": "a plain white 1.89 liter carton of rice drink with a blank label, a glass of white drink beside it",
+  "banana-bunch": "a bunch of four bright yellow ripe bananas with completely plain smooth yellow peel",
+  "apple-gala": "four shiny red and golden-yellow striped Gala apples clustered together",
+  "carrots-bag": "a neat bundle of whole fresh bright orange carrots with short green stems on a clean surface",
+  "spinach-baby": "fresh tender green baby spinach leaves heaped in a plain round white ceramic bowl",
+  "sour-cream": "a plain round white ceramic bowl filled with thick smooth white sour cream, swirls on top, clean surface",
+  "yogurt-plain": "a plain round white ceramic bowl filled with thick creamy plain white Greek yogurt, clean surface",
+  "soy-drink": "a plain unprinted white 1.89 liter carton of soy drink with no label and a clear glass of creamy off-white soy drink beside it",
+  "bagels-plain": "three golden-brown baked bagels topped with toasted sesame seeds stacked on a plain wooden board",
+  "muffins-blueberry": "three golden-topped bakery blueberry muffins bursting with dark blueberries on a plain white plate, plain paper liners",
+  "salmon-sockeye-canned": "flaked cooked pink-red wild sockeye salmon pieces heaped in a plain small round white ceramic bowl, clean surface",
+  "chicken-breast": "sliced grilled herb chicken arranged on a plain round white ceramic dish with a sprig of rosemary, culinary food photo",
+  "shrimp-frozen": "pink shrimp arranged neatly on crushed ice in a plain round white ceramic bowl",
+  "peas-frozen": "plump bright green sweet peas heaped in a plain round white ceramic bowl, slight frost",
+  "blueberries-frozen": "plump dark indigo wild blueberries with a light dusty frost heaped in a plain round white ceramic bowl",
+  "tahini-sesame": "an open clear unprinted glass jar full of smooth creamy beige sesame tahini paste, plain glass with nothing printed, a small spoonful of sesame seeds in front",
+  "mustard-dijon": "an open clear unprinted glass jar full of smooth golden-yellow Dijon mustard, plain glass with nothing printed, a few whole mustard seeds in front",
+  "pasta-fresh": "two nests of fresh golden-yellow egg fettuccine pasta ribbons resting on a plain wooden board",
+  "apricots-dried": "plump bright orange dried apricot halves heaped in a plain round white ceramic bowl",
+  "crackers-soda": "a neat stack of crisp golden square saltine soda crackers with tiny salt crystals on a plain white plate",
+  "walnuts-shelled": "shelled golden-brown walnut halves and pieces heaped in a small plain wooden bowl",
 };
 if (!account || !token) {
   console.error("Load .env.local first: set -a; . ./.env.local; set +a");
@@ -31,6 +51,7 @@ mkdirSync(OUT, { recursive: true });
 const manifestPath = `${OUT}/manifest.json`;
 const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, "utf8")) : {};
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(PRODUCTS);
+let failed = 0;
 for (const id of wanted) {
   const prompt = `${PRODUCTS[id]}, ${STYLE}`;
   // oxlint-disable-next-line no-await-in-loop -- one image at a time keeps the cost and rate predictable
@@ -43,12 +64,14 @@ for (const id of wanted) {
   const json = await res.json();
   if (!json.success) {
     console.error(id, res.status, JSON.stringify(json.errors).slice(0, 300));
-    process.exit(1);
+    failed += 1;
+    continue;
   }
   const file = `${OUT}/${id}.jpg`;
   writeFileSync(file, Buffer.from(json.result.image, "base64"));
   execFileSync("sips", ["-Z", "512", file], { stdio: "ignore" });
   manifest[`${id}.jpg`] = { model: MODEL, licence: "Apache-2.0 (model); output owned by Virtual Mart", steps: 8, prompt, generated: new Date().toISOString() };
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   console.info(`${id}.jpg`);
 }
-writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+if (failed > 0) process.exit(1);

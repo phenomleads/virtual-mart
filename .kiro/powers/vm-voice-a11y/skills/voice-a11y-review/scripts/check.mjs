@@ -18,6 +18,7 @@ const OWNER = { announcer: "StatusAnnouncer.tsx", keys: "push-to-talk.ts", speec
 const EXT = /\.(ts|tsx|css)$/;
 const SKIP_FILE = /(\.test\.|\.spec\.|\.d\.ts$)/;
 const SKIP_DIR = new Set(["node_modules", "dist", ".wrangler", "coverage"]);
+const MIN_BODY = 7; // WCAG 2.1 AAA 1.4.6 enhanced contrast target for body text
 const MIN_TEXT = 4.5; // WCAG 2.1 AA 1.4.3 normal text
 const MIN_UI = 3; // 1.4.3 large text and 1.4.11 non-text contrast
 
@@ -73,16 +74,17 @@ function checkTokens(text, rel, add) {
   for (const m of text.matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})\s*;/g)) tokens.set(m[1], m[2]);
   let pairs = 0;
   text.split("\n").forEach((raw, idx) => {
-    for (const m of raw.matchAll(/contrast:\s*(--[\w-]+)\s+on\s+(--[\w-]+)(?:\s+(ui|large))?/g)) {
+    for (const m of raw.matchAll(/contrast:\s*(--[\w-]+)\s+on\s+(--[\w-]+)(?:\s+(ui|large|body))?/g)) {
       pairs++;
       const [, fg, bg, kind] = m;
-      const min = kind ? MIN_UI : MIN_TEXT;
+      const min = kind === "ui" || kind === "large" ? MIN_UI : MIN_TEXT;
       if (!tokens.has(fg) || !tokens.has(bg)) {
         add("VA-6", "error", idx + 1, `contrast pair names an unknown hex token (${!tokens.has(fg) ? fg : bg})`);
         continue;
       }
       const ratio = Math.round(contrast(tokens.get(fg), tokens.get(bg)) * 100) / 100;
       if (ratio < min) add("VA-6", "error", idx + 1, `${fg} on ${bg} is ${ratio}:1, needs ${min}:1`, { ratio });
+      else if (kind === "body" && ratio < MIN_BODY) add("VA-6", "warning", idx + 1, `${fg} on ${bg} is ${ratio}:1, body target is ${MIN_BODY}:1`, { ratio });
     }
   });
   return pairs;

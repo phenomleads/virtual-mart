@@ -8,8 +8,8 @@
 //   frozen  - freezes the page (headless Chrome kept running its timers, so this did not test the server)
 //   nocaps  - the page's long timers (9 minutes or more) never fire, like a broken or hacked page; only the
 //             server's alarm at the end of the room's hour can remove it from the block party
-// The shopper enters ROOM (default Toronto West) first; the block party belongs to a room.
-// Usage: SITE_PASSWORD=... [ROOM="Toronto West"] node scripts/e2e/room-shutdown.mjs <username> <close|crash|idle|frozen|nocaps> <voice.wav> [minutes]
+// The shopper enters or starts ROOM (default Downtown Toronto (M5V)) first; the block party belongs to a room.
+// Usage: SITE_PASSWORD=... [ROOM="Downtown Toronto (M5V)"] node scripts/e2e/room-shutdown.mjs <username> <close|crash|idle|frozen|nocaps> <voice.wav> [minutes]
 import { launchChrome, logger, openStore } from "./chrome-session.mjs";
 
 const [user, mode, wav, minutesArg] = process.argv.slice(2);
@@ -20,16 +20,21 @@ if (!user || !["close", "crash", "idle", "frozen", "nocaps"].includes(mode) || !
 const log = logger();
 const browser = await launchChrome(wav);
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-await page.addInitScript((noCaps) => {
+await page.addInitScript((runMode) => {
   speechSynthesis.speak = () => {};
-  if (noCaps) {
+  if (runMode === "idle" || runMode === "nocaps") {
     const real = window.setTimeout.bind(window);
-    // Long caps (block party 10 and 20 minutes, idle pause 30, hour cap) never fire; short timers still work.
-    window.setTimeout = ((fn, ms, ...args) => (Number(ms) >= 9 * 60_000 ? 0 : real(fn, ms, ...args)));
+    // Suppress the 2 s post-release leave timer in idle/nocaps modes so the 10-min idle cap or server hour-end kick is tested.
+    window.setTimeout = ((fn, ms, ...args) => {
+      const delay = Number(ms);
+      if (delay === 2_000) return 0;
+      if (runMode === "nocaps" && delay >= 9 * 60_000) return 0;
+      return real(fn, ms, ...args);
+    });
   }
-}, mode === "nocaps");
-// The block party belongs to a neighborhood room (Addendum A): enter one first.
-await openStore(page, user, process.env.SITE_PASSWORD, log, process.env.ROOM ?? "Toronto West");
+}, mode);
+// The block party belongs to a neighborhood room (Addendum A): enter or start one first.
+await openStore(page, user, process.env.SITE_PASSWORD, log, process.env.ROOM ?? "Downtown Toronto (M5V)");
 const blue = page.getByRole("button", { name: "Talk at the block party" });
 await blue.click();
 await page

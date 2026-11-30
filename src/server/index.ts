@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import type { AppContext, AppEnv } from "./app-env";
 import { z } from "zod";
 import { lookupArea } from "../shared/area-lookup";
+import { distanceKm } from "../shared/geo";
 import { normalizeUsername } from "../shared/username";
 import { loadProducts } from "./catalog-repo";
 import { passwordMatches } from "./password";
@@ -12,12 +13,15 @@ import { ALLERGENS } from "../shared/catalog";
 import { cityTime } from "../shared/orders";
 import {
   activePrivateRoomRefusal,
+  ADDRESS_REQUIRED_FOR_ROOM_REFUSAL,
   checkedOutRoomRefusal,
+  cityInfo,
   CURATED_AREA_REFUSAL,
   curatedArea,
   inviteOnlyRefusal,
   isAnyRoomId,
   normalizeRoomName,
+  PUBLIC_ROOM_OVERLAP_KM,
   publicRoomNearbyRefusal,
   ROOM_INVITEES_REFUSAL,
   ROOM_MAX_INVITEES,
@@ -25,6 +29,7 @@ import {
   ROOM_MEETING_FAILED_REFUSAL,
   ROOM_NAME_REFUSAL,
 } from "../shared/rooms";
+import { suggestHubsForPostal, validateDeliveryAddress } from "./address";
 import { MAX_TABS_PER_USERNAME, MAX_TABS_TOTAL, MAX_USERNAMES } from "./registry";
 import { adminAuthorized } from "./admin";
 import { appConfig, createMeeting } from "./realtime";
@@ -75,7 +80,16 @@ app.use("/api/admin/*", async (c, next) => {
   await next();
 });
 
-app.get("/api/admin/users", async (c) => c.json({ ok: true, max: MAX_USERNAMES, users: await c.env.Registry.getByName("main").listUsers() }));
+app.get("/api/admin/users", async (c) => {
+  const baseUsers = await c.env.Registry.getByName("main").listUsers();
+  const users = await Promise.all(
+    baseUsers.map(async (u) => {
+      const summary = await c.env.ShopperAgent.getByName(u.username).getAdminSummary();
+      return { ...u, ...summary };
+    }),
+  );
+  return c.json({ ok: true, max: MAX_USERNAMES, users });
+});
 
 app.post("/api/admin/users/delete", async (c) => {
   const body = AdminDelete.safeParse(await c.req.json().catch(() => null));
@@ -153,6 +167,31 @@ app.post("/api/rooms/public", async (c) => {
 
   const roomArea = { code: area.code, label: area.name, city: area.city, lat: center.lat, lng: center.lon };
   const username = c.get("username");
+  const shopper = c.env.ShopperAgent.getByName(username);
+  const { address } = await shopper.getProfile();
+  if (!address) {
+    return c.json({ ok: false, field: "address", message: ADDRESS_REQUIRED_FOR_ROOM_REFUSAL }, 409);
+  }
+  if (area.city !== address.city) {
+    return c.json(
+      {
+        ok: false,
+        field: "areaCode",
+        message: `Your saved delivery address is in ${cityInfo(address.city).name}. Edit your delivery address first to switch regions.`,
+      },
+      409,
+    );
+  }
+  if (area.code !== address.hubCode) {
+    return c.json(
+      {
+        ok: false,
+        field: "areaCode",
+        message: `Your saved delivery hub is ${address.hubName}. Start a room for ${address.hubCode}, or edit your delivery address to change hubs.`,
+      },
+      409,
+    );
+  }
   const now = Date.now();
   const registry = c.env.Registry.getByName("main");
 
@@ -240,6 +279,31 @@ app.post("/api/rooms/private", async (c) => {
   }
 
   const username = c.get("username");
+  const shopper = c.env.ShopperAgent.getByName(username);
+  const { address } = await shopper.getProfile();
+  if (!address) {
+    return c.json({ ok: false, field: "address", message: ADDRESS_REQUIRED_FOR_ROOM_REFUSAL }, 409);
+  }
+  if (area.city !== address.city) {
+    return c.json(
+      {
+        ok: false,
+        field: "areaCode",
+        message: `Your saved delivery address is in ${cityInfo(address.city).name}. Edit your delivery address first to switch regions.`,
+      },
+      409,
+    );
+  }
+  if (area.code !== address.hubCode) {
+    return c.json(
+      {
+        ok: false,
+        field: "areaCode",
+        message: `Your saved delivery hub is ${address.hubName}. Start a room for ${address.hubCode}, or edit your delivery address to change hubs.`,
+      },
+      409,
+    );
+  }
   const now = Date.now();
   const registry = c.env.Registry.getByName("main");
 
@@ -317,13 +381,44 @@ app.post("/api/rooms/enter", async (c) => {
   const body = RoomBody.safeParse(await c.req.json().catch(() => null));
   if (!body.success || !isAnyRoomId(body.data.room)) return c.json({ ok: false, message: "That room does not exist. Choose one of the rooms on your dashboard." }, 400);
   const username = c.get("username");
-  const result = await c.env.Registry.getByName("main").enterRoom(username, body.data.room, Date.now());
+  const shopper = c.env.ShopperAgent.getByName(username);
+  const { address } = await shopper.getProfile();
+  if (!address) {
+    return c.json({ ok: false, field: "address", message: ADDRESS_REQUIRED_FOR_ROOM_REFUSAL, reopensAt: null }, 409);
+  }
+  const hubCenter = lookupArea(address.hubCode);
+  const addressCheck = hubCenter
+    ? { city: address.city, hubCode: address.hubCode, hubLat: hubCenter.lat, hubLng: hubCenter.lon }
+    : undefined;
+  const result = await c.env.Registry.getByName("main").enterRoom(username, body.data.room, Date.now(), addressCheck);
   if (!result.ok) {
     if (result.reason === "not_invited") {
       return c.json({ ok: false, message: inviteOnlyRefusal(result.creator ?? "the creator"), reopensAt: null }, 403);
     }
     if (result.reason === "not_found") {
       return c.json({ ok: false, message: "That room is closed or does not exist.", reopensAt: null }, 404);
+    }
+    if (result.reason === "wrong_city") {
+      return c.json(
+        {
+          ok: false,
+          field: "address",
+          message: `Your saved delivery address is in ${cityInfo(address.city).name}. Edit your delivery address first to join ${cityInfo(result.city ?? "toronto").name} rooms.`,
+          reopensAt: null,
+        },
+        409,
+      );
+    }
+    if (result.reason === "outside_hub") {
+      return c.json(
+        {
+          ok: false,
+          field: "address",
+          message: `${result.room} is outside the 10 km shared-delivery circle for your saved hub ${address.hubName}. Start a room for ${address.hubCode} or edit your delivery address.`,
+          reopensAt: null,
+        },
+        409,
+      );
     }
     return c.json(
       {
@@ -337,7 +432,7 @@ app.post("/api/rooms/enter", async (c) => {
       409,
     );
   }
-  await c.env.ShopperAgent.getByName(username).roomChanged(result.room.key); // leaves another room's voice chat
+  await shopper.roomChanged(result.room.key); // leaves another room's voice chat
   return c.json({ ok: true, room: result.room });
 });
 
@@ -347,6 +442,8 @@ app.post("/api/rooms/leave", async (c) => {
   if (left) await c.env.ShopperAgent.getByName(username).roomChanged(null);
   return left ? c.json({ ok: true }) : c.json({ ok: false, message: "You can't leave now: you are not in a room, or you already placed an order there (orders are final)." }, 409);
 });
+
+const RoomLeaveBody = z.object({ visit: z.number().int().positive().optional() });
 
 // Block party join token. Only for a shopper who holds a place in an active room.
 app.post("/api/room/token", async (c) => {
@@ -366,7 +463,7 @@ app.post("/api/room/token", async (c) => {
       if (join.reason === "ended") return c.json({ ok: false, reason: "no_room", message: NO_ROOM }, 409);
       return c.json({ ok: false, message: "That's a lot of block party visits for one hour. Please take a break and try again later." }, 429);
     }
-    return c.json({ ok: true, token: join.token, room: mine });
+    return c.json({ ok: true, token: join.token, room: mine, visit: join.visit });
   } catch (err) {
     console.error(JSON.stringify({ event: "room_join_failed", room: mine.key, cause: String(err) }));
     return c.json({ ok: false, message: "The block party is not available right now. Please try again in a minute." }, 503);
@@ -374,12 +471,23 @@ app.post("/api/room/token", async (c) => {
 });
 
 app.post("/api/room/leave", async (c) => {
-  await c.env.ShopperAgent.getByName(c.get("username")).leaveRoom();
+  const body = RoomLeaveBody.safeParse(await c.req.json().catch(() => ({})));
+  await c.env.ShopperAgent.getByName(c.get("username")).leaveRoom(body.success ? body.data.visit : undefined);
   return c.json({ ok: true });
 });
 
-// ---- Dashboard (D92): orders and allergies --------------------------------------------------------
+// ---- Dashboard (D92): orders, allergies, and private delivery address -----------------------------
 const ProfileBody = z.object({ allergies: z.array(z.enum(ALLERGENS)).max(ALLERGENS.length) });
+const SuggestHubBody = z.object({
+  city: z.string().max(40),
+  postalCode: z.string().max(40),
+});
+const AddressBody = z.object({
+  city: z.string().max(40),
+  street: z.string().max(200),
+  postalCode: z.string().max(40),
+  hubCode: z.string().max(20).optional(),
+});
 
 app.get("/api/orders", async (c) => c.json({ ok: true, orders: await c.env.ShopperAgent.getByName(c.get("username")).getOrderViews() }));
 
@@ -389,6 +497,62 @@ app.post("/api/profile", async (c) => {
   const body = ProfileBody.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ ok: false, message: "Those allergies could not be saved. Please choose from the list and try again." }, 400);
   return c.json({ ok: true, allergies: await c.env.ShopperAgent.getByName(c.get("username")).setAllergies(body.data.allergies) });
+});
+
+app.post("/api/profile/suggest-hub", async (c) => {
+  const body = SuggestHubBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) {
+    return c.json({ ok: false, field: "postalCode", message: "Enter a Toronto postal code or San Francisco ZIP code." }, 400);
+  }
+  const result = suggestHubsForPostal(body.data.city, body.data.postalCode);
+  if (!result.ok) return c.json(result, 400);
+  return c.json(result);
+});
+
+app.post("/api/profile/address", async (c) => {
+  const body = AddressBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) {
+    return c.json({ ok: false, field: "street", message: "Enter a street address and postal or ZIP code." }, 400);
+  }
+  const now = Date.now();
+  const valid = validateDeliveryAddress(body.data, now);
+  if (!valid.ok) return c.json(valid, 400);
+
+  const username = c.get("username");
+  const registry = c.env.Registry.getByName("main");
+  const shopper = c.env.ShopperAgent.getByName(username);
+  const { mine } = await registry.roomsOverview(username, now);
+
+  let leftRoomName: string | null = null;
+  if (mine) {
+    const sameCity = mine.area.city === valid.address.city;
+    const hubCenter = lookupArea(valid.address.hubCode);
+    const withinPublicCircle =
+      mine.kind === "private" ||
+      mine.area.code === valid.address.hubCode ||
+      (hubCenter !== null && distanceKm(hubCenter, { lat: mine.area.lat, lon: mine.area.lng }) <= PUBLIC_ROOM_OVERLAP_KM);
+
+    if (!sameCity || !withinPublicCircle) {
+      if (mine.checkedOut) {
+        return c.json(
+          {
+            ok: false,
+            field: "hubCode",
+            message: `You already placed an order in ${mine.name}. Wait until ${cityTime(mine.endsAt, mine.area.city)} before changing your delivery region or hub.`,
+          },
+          409,
+        );
+      }
+      const left = await registry.leaveRoom(username, now);
+      if (left) {
+        await shopper.roomChanged(null);
+        leftRoomName = mine.name;
+      }
+    }
+  }
+
+  const address = await shopper.setAddress(valid.address);
+  return c.json({ ok: true, address, hubs: valid.hubs, leftRoomName });
 });
 
 /**

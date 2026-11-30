@@ -43,6 +43,7 @@ describe("catalog expansion (Phase 3 F3, Requirements 11.1-11.8)", () => {
     }
 
     for (const p of products) {
+      expect(p.image).toBe(`${p.id}.jpg`);
       expect(p.nutrition).not.toBeNull();
       expect(Number(p.nutrition?.energyKcal)).toBeGreaterThan(0);
       expect(p.nutrition?.sodiumMg).not.toBeNull();

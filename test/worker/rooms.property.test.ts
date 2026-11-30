@@ -186,17 +186,21 @@ describe("Unified public & private room rules over operation sequences", () => {
           const creators = nowActivePrivate.map((p) => p.creator);
           expect(new Set(creators).size).toBe(creators.length);
 
-          // Check actor's overview for capacity <= 5 and invite-only shape
+          // Check actor's overview: capacity <= 5 and uninvited private rooms are completely omitted
           const overview = await r.roomsOverview(actor, now);
           const cardsValid = overview.rooms.every((card) => {
-            if (isInvitedOnlyRoom(card)) {
-              const keysOk = JSON.stringify(Object.keys(card).toSorted()) === JSON.stringify(["creator", "invitedOnly", "key"]);
+            if (isInvitedOnlyRoom(card)) return false;
+            if (card.privateRoom) {
               const tracked = nowActivePrivate.find((p) => p.id === card.key);
-              return keysOk && tracked?.allowed.has(actor) === false;
+              return tracked?.allowed.has(actor) === true && card.people <= ROOM_MAX_PEOPLE;
             }
             return card.people <= ROOM_MAX_PEOPLE;
           });
           expect(cardsValid).toBe(true);
+          const omittedUninvitedOk = nowActivePrivate
+            .filter((p) => !p.allowed.has(actor))
+            .every((p) => !overview.rooms.some((c) => c.key === p.id));
+          expect(omittedUninvitedOk).toBe(true);
 
           // Invariant: single place across all rooms
           let totalPeopleInRooms = 0;

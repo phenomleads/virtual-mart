@@ -9,7 +9,8 @@
         "type": "command",
         "command": "bash .kiro/hooks/scripts/standing-rules.sh",
         "timeout": 10
-      }
+      },
+      "enabled": true
     }
   ]
 }

@@ -7,7 +7,11 @@ import type { OrderView } from "../../shared/orders";
 import {
   isInvitedOnlyRoom,
   ROOM_HOUR_MS,
+  SAMPLE_DELIVERY_ADDRESSES,
   type AnyRoomId,
+  type CityId,
+  type DeliveryAddress,
+  type HubOption,
   type MyRoom,
   type PrivateRoomId,
   type RoomOverviewItem,
@@ -15,7 +19,6 @@ import {
 } from "../../shared/rooms";
 import { TimerRegistry } from "../../shared/timers";
 import { api, type PrivateRoomField } from "../api";
-import { say } from "../speech";
 import { Announcer } from "../status/announcer";
 
 const MINUTE_MS = 60_000;
@@ -28,6 +31,8 @@ export type DashboardSnapshot = {
   mine: MyRoom | null;
   orders: OrderView[];
   allergies: Allergen[] | null;
+  address: DeliveryAddress | null;
+  hubOptions: Partial<Record<CityId, HubOption[]>>;
   /** The time the room clocks were last worked out. */
   clock: number;
   busy: boolean;
@@ -45,6 +50,8 @@ export class DashboardModel {
     mine: null,
     orders: [],
     allergies: null,
+    address: null,
+    hubOptions: {},
     clock: 0,
     busy: false,
     problem: null,
@@ -137,8 +144,28 @@ export class DashboardModel {
       return { ok: false, field, ...(res.existingRoomId ? { existingRoomId: res.existingRoomId } : {}) };
     }
     await this.loadRooms();
-    this.#done(`Public room ${res.room.name} started. You are in the room.`, true);
+    this.#done(`Public room ${res.room.name} started. You are in the room.`);
     return { ok: true, field: null };
+  }
+
+  /** Starts a public room for `areaCode`, or joins an already-open room if a neighbor started it moments earlier. */
+  async enterOrStartPublicHub(areaCode: string): Promise<void> {
+    this.#autoReloads = 0;
+    this.#update({ busy: true, problem: null, problemField: null, note: null });
+    const res = await api.createPublicRoom({ areaCode });
+    if (res.ok) {
+      await this.loadRooms();
+      this.#done(`Public room ${res.room.name} started. You are in the room.`);
+      return;
+    }
+    if (res.field === "existing" && res.existingRoomId) {
+      await this.enter(res.existingRoomId);
+      return;
+    }
+    const field = res.field ?? null;
+    this.#update({ busy: false, problemField: field });
+    this.#problem(res.message);
+    await this.loadRooms();
   }
 
   async createPrivateRoom(form: {
@@ -156,7 +183,7 @@ export class DashboardModel {
       return { ok: false, field, ...(res.existingRoomId ? { existingRoomId: res.existingRoomId } : {}) };
     }
     await this.loadRooms();
-    this.#done(`Private room ${res.room.name} created. You are in the room.`, true);
+    this.#done(`Private room ${res.room.name} created. You are in the room.`);
     return { ok: true, field: null };
   }
 
@@ -170,8 +197,57 @@ export class DashboardModel {
       return false;
     }
     await this.loadRooms();
-    this.#done(`Invited ${res.username}. They can now enter from their dashboard.`, true);
+    this.#done(`Invited ${res.username}. They can now enter from their dashboard.`);
     return true;
+  }
+
+  async suggestHub(
+    city: CityId,
+    postalCode: string,
+    silent = false,
+  ): Promise<{ ok: true; closestHubCode: string; hubs: HubOption[]; postalCode: string } | { ok: false; field: PrivateRoomField }> {
+    if (!silent) this.#update({ problem: null, problemField: null, note: null });
+    const res = await api.suggestHub(city, postalCode);
+    if (!res.ok) {
+      const field = res.field ?? "postalCode";
+      if (!silent) {
+        this.#update({ problemField: field });
+        this.#problem(res.message);
+      }
+      return { ok: false, field };
+    }
+    this.#update({ hubOptions: { ...this.#snap.hubOptions, [city]: res.hubs } });
+    if (!silent && res.hubs[0]) {
+      this.#done(`Closest supported hub to ${res.postalCode} is ${res.hubs[0].name} (${res.hubs[0].distanceKm.toFixed(1)} kilometers away).`);
+    }
+    return { ok: true, closestHubCode: res.closestHubCode, hubs: res.hubs, postalCode: res.postalCode };
+  }
+
+  async saveAddress(input: {
+    city: CityId;
+    street: string;
+    postalCode: string;
+    hubCode?: string;
+  }): Promise<{ ok: true; address: DeliveryAddress } | { ok: false; field: PrivateRoomField }> {
+    this.#autoReloads = 0;
+    this.#update({ busy: true, problem: null, problemField: null, note: null });
+    const res = await api.saveAddress(input);
+    if (!res.ok) {
+      const field = res.field ?? "street";
+      this.#update({ busy: false, problemField: field });
+      this.#problem(res.message);
+      return { ok: false, field };
+    }
+    this.#update({
+      address: res.address,
+      hubOptions: { ...this.#snap.hubOptions, [res.address.city]: res.hubs },
+    });
+    if (res.leftRoomName) await this.loadRooms();
+    const leftNote = res.leftRoomName ? ` Left ${res.leftRoomName} because your delivery hub changed.` : "";
+    this.#done(
+      `Delivery address saved: ${res.address.street}, ${res.address.postalCode}. Delivery and block party hub: ${res.address.hubName}.${leftNote}`,
+    );
+    return { ok: true, address: res.address };
   }
 
   async saveAllergies(allergies: Allergen[]): Promise<void> {
@@ -197,8 +273,19 @@ export class DashboardModel {
   async #loadAll(): Promise<void> {
     const [orders, profile] = await Promise.all([api.orders(), api.profile(), this.loadRooms()]);
     if (!this.#open) return;
-    this.#update({ loaded: true, orders: orders.ok ? orders.orders : [], allergies: profile.ok ? profile.allergies : null });
+    const savedAddr = profile.ok ? (profile.address ?? null) : null;
+    this.#update({
+      loaded: true,
+      orders: orders.ok ? orders.orders : [],
+      allergies: profile.ok ? profile.allergies : null,
+      address: savedAddr,
+    });
     if (!orders.ok) this.#problem(orders.message);
+    // Preload hub distances for both sample/saved codes silently so the Step 3 dropdown shows distances immediately.
+    const torontoPostal = savedAddr?.city === "toronto" ? savedAddr.postalCode : SAMPLE_DELIVERY_ADDRESSES.toronto.postalCode;
+    const sfPostal = savedAddr?.city === "san-francisco" ? savedAddr.postalCode : SAMPLE_DELIVERY_ADDRESSES["san-francisco"].postalCode;
+    void this.suggestHub("toronto", torontoPostal, true);
+    void this.suggestHub("san-francisco", sfPostal, true);
   }
 
   #scheduleTimers(rooms: RoomOverviewItem[]): void {
@@ -218,7 +305,7 @@ export class DashboardModel {
     this.#timers.once("reopen", Math.min(at - now, ROOM_HOUR_MS), () => {
       const text = `${names.join(" and ")} ended. You can start a new public room now.`;
       this.#autoReload();
-      this.#done(text, true);
+      this.#done(text);
     });
   }
 
@@ -236,17 +323,15 @@ export class DashboardModel {
     });
   }
 
-  /** Shown, and read by the screen reader; `speak` also says it aloud (reopen notice, Addendum A item 17). */
-  #done(text: string, speak = false): void {
+  /** Shown and announced via StatusAnnouncer (OS screen reader only — no overlapping speechSynthesis). */
+  #done(text: string): void {
     this.#update({ busy: false, note: text });
     this.announcer.say(text);
-    if (speak) void say(text);
   }
 
   #problem(text: string): void {
     this.#update({ problem: text });
     this.announcer.say(text);
-    void say(text);
   }
 
   #update(patch: Partial<DashboardSnapshot>): void {

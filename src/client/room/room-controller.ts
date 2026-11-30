@@ -65,6 +65,8 @@ export class RoomController {
   #lineSeq = 0;
   /** Bumped by each join and each leave; a join that sees a newer value stops. */
   #joinGen = 0;
+  /** Server visit sequence for the active RealtimeKit token, so stale roomLeave calls never kick a newer join. */
+  #visit: number | undefined = undefined;
   /** The room whose voice chat this page is in. */
   #room: MyRoom | null = null;
 
@@ -92,26 +94,34 @@ export class RoomController {
     const cancelled = () => gen !== this.#joinGen;
     this.#update({ status: "joining" });
     const res = await api.roomToken();
-    if (cancelled()) return false;
+    if (cancelled()) {
+      if (res.ok) void api.roomLeave(res.visit);
+      return false;
+    }
     if (!res.ok) {
       this.#update({ status: "out" });
       this.#events.onProblem(res.message); // no room, hourly limit, or unavailable (10.12)
       return false;
     }
+    const visit = res.visit;
     let meeting: Meeting | null = null;
     let joined = false;
     try {
       meeting = await RealtimeKitClient.init({ authToken: res.token, defaults: { audio: false, video: false } });
-      if (cancelled()) return false;
+      if (cancelled()) {
+        void api.roomLeave(visit);
+        return false;
+      }
       await meeting.join();
       joined = true;
       if (cancelled()) {
+        void api.roomLeave(visit);
         await meeting.leave().catch(() => undefined);
-        void api.roomLeave();
         return false;
       }
       const m = meeting;
       this.#meeting = m;
+      this.#visit = visit;
       this.#room = res.room;
       this.#wire(m);
       this.#mountAudio(m);
@@ -168,12 +178,12 @@ export class RoomController {
       return true;
     } catch (err) {
       const wasCancelled = cancelled();
+      void api.roomLeave(visit);
       // Joined, then something after it failed: leave, so the session does not stay connected.
       if (meeting && this.#meeting === meeting) await this.leave();
       else if (joined && meeting) await meeting.leave().catch(() => undefined);
       if (wasCancelled) return false;
       this.#update({ status: "out" });
-      void api.roomLeave();
       this.#events.onProblem(`Could not join the block party: ${String(err)}. Hold J to try again.`);
       return false;
     }
@@ -222,7 +232,9 @@ export class RoomController {
     this.#joinGen += 1; // a join still waiting gives up and leaves the meeting itself
     if (this.#snap.status === "joining") this.#update({ status: "out" });
     const meeting = this.#meeting;
+    const visit = this.#visit;
     this.#meeting = null;
+    this.#visit = undefined;
     this.#room = null;
     this.#holding = false;
     this.#mic = null;
@@ -233,12 +245,13 @@ export class RoomController {
     }
     if (!meeting) return;
     this.#update({ status: "out", talking: false, people: [] });
+    // Fire keepalive server leave before awaiting WebRTC teardown so tab close (pagehide) still kicks on the server.
+    void api.roomLeave(visit);
     try {
       await meeting.leave();
     } catch {
       // Already disconnected; nothing else to release.
     }
-    void api.roomLeave();
     if (capMessage) {
       this.#note(capMessage);
       this.#events.onLeftByCap(capMessage);

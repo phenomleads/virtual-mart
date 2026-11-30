@@ -37,11 +37,18 @@ export const TAB_ROW_TTL_MS = 2 * 60 * 60 * 1000;
 
 export type SignInResult = { ok: true; isNew: boolean } | { ok: false; reason: "locked" | "wrong_password" | "store_full" };
 
+export type EnterRoomAddressCheck = {
+  city: CityId;
+  hubCode: string;
+  hubLat: number;
+  hubLng: number;
+};
+
 export type EnterRoomResult =
   | { ok: true; room: MyRoom }
   | {
       ok: false;
-      reason: "full" | "last_call" | "checked_out" | "not_invited" | "not_found";
+      reason: "full" | "last_call" | "checked_out" | "not_invited" | "not_found" | "wrong_city" | "outside_hub";
       reopensAt: number | null;
       room: string;
       city?: CityId;
@@ -123,13 +130,40 @@ export class Registry extends DurableObject<Env> {
       .map((r) => ({ username: r.username, createdAt: r.created_at, lastSeenAt: r.last_seen_at }));
   }
 
-  /** Frees a username (admin script, D67). The shopper's own data is deleted by ShopperAgent.forgetShopper(). */
+  /** Frees a username (admin script, D67) and cleans up rooms owned by or holding only that deleted user. */
   removeUser(username: string): boolean {
     const sql = this.ctx.storage.sql;
+    const now = Date.now();
     const existed = sql.exec(`SELECT 1 FROM users WHERE username = ?`, username).toArray().length > 0;
     sql.exec(`DELETE FROM users WHERE username = ?`, username);
     sql.exec(`DELETE FROM tabs WHERE username = ?`, username);
-    sql.exec(`UPDATE room_members SET left_at = ? WHERE username = ? AND left_at IS NULL AND checked_out_at IS NULL`, Date.now(), username);
+    sql.exec(`DELETE FROM user_meetings WHERE username = ?`, username);
+    sql.exec(`DELETE FROM private_room_allowed WHERE username = ?`, username);
+    sql.exec(`UPDATE room_members SET left_at = ? WHERE username = ? AND left_at IS NULL`, now, username);
+
+    // Delete any private rooms created by this deleted account so ghost rooms never remain.
+    const ownedPriv = sql.exec<{ id: string }>(`SELECT id FROM private_rooms WHERE creator = ?`, username).toArray();
+    for (const r of ownedPriv) {
+      sql.exec(`DELETE FROM private_room_allowed WHERE room_id = ?`, r.id);
+      sql.exec(`DELETE FROM room_members WHERE hour_id = ?`, r.id);
+      sql.exec(`DELETE FROM room_log WHERE hour_id = ?`, r.id);
+      sql.exec(`DELETE FROM room_hours WHERE id = ?`, r.id);
+      sql.exec(`DELETE FROM private_rooms WHERE id = ?`, r.id);
+    }
+
+    // Delete any public rooms created by this deleted account if nobody else is still inside them.
+    const ownedPub = sql.exec<{ id: string }>(`SELECT id FROM public_rooms WHERE creator = ?`, username).toArray();
+    for (const r of ownedPub) {
+      const remaining = sql
+        .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM room_members WHERE hour_id = ? AND left_at IS NULL`, r.id)
+        .one().n;
+      if (remaining === 0) {
+        sql.exec(`DELETE FROM room_members WHERE hour_id = ?`, r.id);
+        sql.exec(`DELETE FROM room_log WHERE hour_id = ?`, r.id);
+        sql.exec(`DELETE FROM room_hours WHERE id = ?`, r.id);
+        sql.exec(`DELETE FROM public_rooms WHERE id = ?`, r.id);
+      }
+    }
     return existed;
   }
 
@@ -379,10 +413,10 @@ export class Registry extends DurableObject<Env> {
         now,
       )
       .toArray();
-    const privateViews: RoomOverviewItem[] = openPrivate.map((r) => {
+    const privateViews: RoomOverviewItem[] = openPrivate.flatMap((r) => {
       const id = r.id as PrivateRoomId;
       if (!this.#isAllowedInPrivateRoom(id, username)) {
-        return { key: id, invitedOnly: true, creator: r.creator };
+        return [];
       }
       const area: RoomArea = {
         code: r.area_code,
@@ -392,19 +426,22 @@ export class Registry extends DurableObject<Env> {
         lng: r.lng,
       };
       const info: PrivateRoomInfo = { id, name: r.name, creator: r.creator, area };
-      return roomStatus(id, r.name, area, r.ends_at, this.#people(id), now, info);
+      return [roomStatus(id, r.name, area, r.ends_at, this.#people(id), now, info)];
     });
     return { rooms: [...publicViews, ...privateViews], mine: this.#mine(username, now) };
   }
 
   /** Takes a place in an open public or private room. Leaves another room first if allowed. */
-  enterRoom(username: string, key: AnyRoomId, now: number): EnterRoomResult {
+  enterRoom(username: string, key: AnyRoomId, now: number, addressCheck?: EnterRoomAddressCheck): EnterRoomResult {
     const sql = this.ctx.storage.sql;
     if (isPrivateRoomId(key)) {
       const p = this.#privateRoom(key, now);
       if (!p) return { ok: false, reason: "not_found", reopensAt: null, room: key };
       if (!this.#isAllowedInPrivateRoom(key, username)) {
         return { ok: false, reason: "not_invited", reopensAt: null, room: p.info.name, creator: p.info.creator };
+      }
+      if (addressCheck && p.info.area.city !== addressCheck.city) {
+        return { ok: false, reason: "wrong_city", reopensAt: null, room: p.info.name, city: p.info.area.city };
       }
       const mine = this.#mine(username, now);
       if (mine?.key === key) return { ok: true, room: mine };
@@ -431,6 +468,18 @@ export class Registry extends DurableObject<Env> {
     if (isPublicRoomId(key)) {
       const pub = this.#publicRoom(key, now);
       if (!pub) return { ok: false, reason: "not_found", reopensAt: null, room: key };
+      if (addressCheck) {
+        if (pub.area.city !== addressCheck.city) {
+          return { ok: false, reason: "wrong_city", reopensAt: null, room: pub.name, city: pub.area.city };
+        }
+        const dist =
+          pub.area.code === addressCheck.hubCode
+            ? 0
+            : distanceKm({ lat: addressCheck.hubLat, lon: addressCheck.hubLng }, { lat: pub.area.lat, lon: pub.area.lng });
+        if (dist > PUBLIC_ROOM_OVERLAP_KM) {
+          return { ok: false, reason: "outside_hub", reopensAt: null, room: pub.name, city: pub.area.city };
+        }
+      }
       const mine = this.#mine(username, now);
       if (mine?.key === key) return { ok: true, room: mine };
       if (mine?.checkedOut) {

@@ -10,7 +10,7 @@ import { formatDollars } from "../shared/money";
 import { cartTotals, hstCents, unitPriceCents } from "../shared/pricing";
 import { DELIVERY_FEE_CENTS, DELIVERY_TIME_TEXT, cityTime, isOrderRequest, torontoDay, totalWithDelivery, MAX_ORDERS_KEPT, orderTotals, ORDER_RETENTION_MS, type DeliveryRequest, type Order, type OrderView, type Payment } from "../shared/orders";
 import { ALLERGENS, normalizeAllergens, type Allergen, type Catalog, type Product } from "../shared/catalog";
-import { ROOM_HOUR_MS, type AnyRoomId } from "../shared/rooms";
+import { ADDRESS_REQUIRED_FOR_ORDER_REFUSAL, cityInfo, ROOM_HOUR_MS, type AnyRoomId, type DeliveryAddress } from "../shared/rooms";
 import {
   ALLERGY_QUESTION,
   allergyTalk,
@@ -63,10 +63,27 @@ export type RoomRecord = {
   meetingId?: string | null;
   hourStart: number;
   joins: number;
+  visitSeq?: number;
   capScheduleId: string | null;
 };
-const EMPTY_ROOM: RoomRecord = { participants: {}, meetingKey: null, meetingId: null, hourStart: 0, joins: 0, capScheduleId: null };
-export type ShopperRecord = ShopperState & { orders: Order[]; orderNoticeDay: string; lastSeenAt: number; lastActiveAt: number; idleCheckIds: string[]; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord; allergiesChanged: boolean; conversation: ConversationLine[] };
+const EMPTY_ROOM: RoomRecord = { participants: {}, meetingKey: null, meetingId: null, hourStart: 0, joins: 0, visitSeq: 0, capScheduleId: null };
+export type ShopperAdminOrderSummary = {
+  id: string;
+  placedAt: number;
+  totalCents: number;
+  itemCount: number;
+  summary: string;
+  delivery: string;
+  addressText: string | null;
+};
+
+export type ShopperAdminSummary = {
+  address: DeliveryAddress | null;
+  allergies: Allergen[] | null;
+  orders: ShopperAdminOrderSummary[];
+};
+
+export type ShopperRecord = ShopperState & { orders: Order[]; address: DeliveryAddress | null; orderNoticeDay: string; lastSeenAt: number; lastActiveAt: number; idleCheckIds: string[]; usage: { hourStart: number; turns: number }; recentProductIds: string[]; room: RoomRecord; allergiesChanged: boolean; conversation: ConversationLine[] };
 export const MAX_ROOM_JOINS_PER_HOUR = 60; // Requirement 1.6
 export const MAX_CONVERSATION_LINES = 40;
 // Requirement 14.5 as changed by Addendum A item 20: the server ends a voice visit when the room's hour
@@ -75,7 +92,7 @@ const OTHER_TAB_MESSAGE = "Virtual Mart opened in another tab with your name, so
 type ConnState = { connectedAt: number; mode: "hold" | "flux"; theme?: "dark" | "light" };
 type Hold = { holding: boolean; parts: string[] };
 
-const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, orders: [], orderNoticeDay: "", lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: EMPTY_ROOM, allergiesChanged: false, conversation: [] };
+const EMPTY: ShopperRecord = { cart: [], allergies: null, pending: null, orders: [], address: null, orderNoticeDay: "", lastSeenAt: 0, lastActiveAt: 0, idleCheckIds: [], usage: { hourStart: 0, turns: 0 }, recentProductIds: [], room: EMPTY_ROOM, allergiesChanged: false, conversation: [] };
 const HISTORY_MESSAGES = 6; // enough for "add one" after a question; less means fewer stale answers copied
 // Code-written failure lines are kept out of the model's history: models copied them into later answers
 // (2026-11-06: after one apology, every reply started "I am sorry, I am having trouble").
@@ -154,8 +171,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   async closeIdleConnections(): Promise<void> {
     const now = Date.now();
     const idle = now - this.state.lastActiveAt >= IDLE_DISCONNECT_MS;
+    const connections = [...this.getConnections<ConnState>()];
     let closed = 0;
-    for (const c of this.getConnections<ConnState>()) {
+    for (const c of connections) {
       const old = now - (c.state?.connectedAt ?? 0) > CONNECTION_CAP_MS;
       if (!idle && !old) continue;
       if (idle) this.#send(c, { type: "vm_refused", reason: "idle", message: IDLE_MESSAGE });
@@ -163,7 +181,10 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
       c.close(idle ? 4002 : 4001, idle ? "idle" : "connection cap");
       closed += 1;
     }
-    if (closed) console.info(JSON.stringify({ event: "idle_close", closed, idle }));
+    if (closed) {
+      console.info(JSON.stringify({ event: "idle_close", closed, idle }));
+      if (closed === connections.length) await this.#kickParticipant(this.state.room.meetingKey, this.state.room.meetingId, "room_idle_kick");
+    }
   }
 
   async #scheduleIdleChecks(): Promise<void> {
@@ -415,6 +436,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
         return yield this.#finish(text, { ...state, pending: confirm }, `${savedAllergiesLine(allergies)} ${questionFor(confirm, catalog, allergies)}`, model, []);
       }
       if (isOrderRequest(text)) {
+        if (!this.state.address) {
+          return yield this.#finish(text, state, ADDRESS_REQUIRED_FOR_ORDER_REFUSAL, "none (code)", []);
+        }
         const empty = state.cart.length === 0;
         // In a room and not checked out yet: the order shares that room's delivery (Addendum A item 5).
         const mine = empty ? null : (await this.env.Registry.getByName("main").roomsOverview(this.name, Date.now())).mine;
@@ -475,7 +499,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
    * place in that room (Registry), so the room size is the Registry's place limit. `endsAt` is the end of
    * the room's hour: the server removes the shopper from the voice chat then, whatever the browser does.
    */
-  async joinRoom(key: AnyRoomId, endsAt: number, meetingId?: string): Promise<{ ok: true; token: string } | { ok: false; reason: "rate_limited" | "ended" }> {
+  async joinRoom(key: AnyRoomId, endsAt: number, meetingId?: string): Promise<{ ok: true; token: string; visit: number } | { ok: false; reason: "rate_limited" | "ended" }> {
     const now = Date.now();
     if (endsAt <= now) return { ok: false, reason: "ended" };
     const room = now - this.state.room.hourStart >= HOUR_MS ? { ...this.state.room, hourStart: now, joins: 0 } : this.state.room;
@@ -494,6 +518,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     if (capId) await this.cancelSchedule(capId);
     // cost-cap: one-shot at the room's end, at most ROOM_HOUR_MS away (Math.min below); endRoomVisit never schedules again
     const cap = await this.schedule(new Date(Math.min(endsAt, now + ROOM_HOUR_MS)), "endRoomVisit");
+    const visit = (this.state.room.visitSeq ?? 0) + 1;
     this.setState({
       ...this.state,
       lastActiveAt: now,
@@ -503,18 +528,24 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
         meetingKey: key,
         meetingId: meetingId ?? null,
         joins: room.joins + 1,
+        visitSeq: visit,
         capScheduleId: cap.id,
       },
     });
-    return { ok: true, token };
+    return { ok: true, token, visit };
   }
 
   /**
-   * The page left the voice chat by itself. The cap stays scheduled: a page could keep its token and stay,
-   * and the one alarm at the room's end costs nothing worth saving.
+   * The page left the voice chat (2 s after J release, tab hidden, or page unload). Kicks the participant on
+   * the server as a backstop in case client-side meeting.leave() failed or was cut off by pagehide, while
+   * keeping the end-of-hour cap scheduled in case a page reuses its cached token. If `visit` is older than
+   * `visitSeq`, a newer join has already started and is left untouched.
    */
-  async leaveRoom(): Promise<void> {
+  async leaveRoom(visit?: number): Promise<void> {
     this.setState({ ...this.state, lastActiveAt: Date.now() });
+    const currentVisit = this.state.room.visitSeq ?? 0;
+    if (visit !== undefined && visit !== currentVisit) return;
+    await this.#kickParticipant(this.state.room.meetingKey, this.state.room.meetingId, "room_leave_kick");
   }
 
   /** The shopper left their room or moved to another one on the dashboard: end any voice visit now. */
@@ -529,8 +560,43 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     return this.#orderViews();
   }
 
-  getProfile(): { allergies: Allergen[] | null } {
-    return { allergies: this.state.allergies };
+  getProfile(): { allergies: Allergen[] | null; address: DeliveryAddress | null } {
+    return { allergies: this.state.allergies, address: this.state.address ?? null };
+  }
+
+  /** Saves the shopper's private delivery address and selected hub on the dashboard. */
+  setAddress(address: DeliveryAddress): DeliveryAddress {
+    this.setState({ ...this.state, address, lastActiveAt: Date.now() });
+    return address;
+  }
+
+  /** Admin summary for scripts/users.mjs list (address, allergies, and recent orders). */
+  getAdminSummary(): ShopperAdminSummary {
+    const now = Date.now();
+    const orders = (this.state.orders ?? [])
+      .filter((o) => now - o.placedAt < ORDER_RETENTION_MS)
+      .map((o): ShopperAdminOrderSummary => {
+        const summary = o.lines.map((l) => `${l.quantity} × ${l.shortName}`).join(", ");
+        const delivery = o.delivery.kind === "room" ? `Room (${o.delivery.roomName})` : "Alone";
+        const addr = o.address;
+        const addressText = addr
+          ? `${addr.street}, ${addr.postalCode} (${cityInfo(addr.city).name} · hub ${addr.hubCode})`
+          : null;
+        return {
+          id: o.id,
+          placedAt: o.placedAt,
+          totalCents: o.totalCents,
+          itemCount: o.itemCount,
+          summary,
+          delivery,
+          addressText,
+        };
+      });
+    return {
+      address: this.state.address ?? null,
+      allergies: this.state.allergies,
+      orders,
+    };
   }
 
   /** Allergies changed on the dashboard. A waiting allergy question is answered by this. */
@@ -564,15 +630,19 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     const capId = this.state.room.capScheduleId;
     this.setState({ ...this.state, room: { ...this.state.room, meetingKey: null, meetingId: null, capScheduleId: null } });
     if (capId) await this.cancelSchedule(capId); // no-op when this call is that alarm
+    await this.#kickParticipant(key, meetingId, "room_cap_kick");
+  }
+
+  async #kickParticipant(key: AnyRoomId | null, meetingId: string | null | undefined, event: string): Promise<void> {
     const participantKey = meetingId ?? key;
     const id = participantKey ? (this.state.room.participants[participantKey] ?? (key ? this.state.room.participants[key] : undefined)) : undefined;
     if (!key || !id) return;
     try {
       const removed = await kick(await roomConfig(this.env, key, meetingId ?? undefined), id);
-      console.info(JSON.stringify({ event: "room_cap_kick", room: key, removed }));
+      console.info(JSON.stringify({ event, room: key, removed }));
     } catch (err) {
       // Logged, not thrown: a thrown alarm would be retried. The next join schedules a new cap anyway.
-      console.error(JSON.stringify({ event: "room_cap_kick_failed", cause: String(err) }));
+      console.error(JSON.stringify({ event: `${event}_failed`, cause: String(err) }));
     }
   }
 
@@ -598,6 +668,8 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   async #placeOrder(request: DeliveryRequest, payment: Payment): Promise<{ ok: true; view: OrderView; spoken: string; notice: string | null } | { ok: false; message: string }> {
     const catalog = this.#catalog;
     if (!catalog) return { ok: false, message: "The store shelves could not be loaded. Please try again in a minute." };
+    const savedAddress = this.state.address ?? null;
+    if (!savedAddress) return { ok: false, message: ADDRESS_REQUIRED_FOR_ORDER_REFUSAL };
     if (this.state.cart.length === 0) return { ok: false, message: "Your cart is empty, so there is nothing to order yet." };
     const now = Date.now();
     const registry = this.env.Registry.getByName("main");
@@ -608,6 +680,13 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     let roomOrders: number | null = null;
     let notice: string | null = null;
     if (request.kind === "room") {
+      const overview = await registry.roomsOverview(this.name, now);
+      if (overview.mine && overview.mine.area.city !== savedAddress.city) {
+        return {
+          ok: false,
+          message: `Your room (${overview.mine.name}) does not match your saved ${cityInfo(savedAddress.city).name} delivery address. Leave the room or update your address on your dashboard.`,
+        };
+      }
       // Recorded in the room first, so an order is never kept for a room that refused it.
       const items = lines.map((l) => `${l.quantity} × ${l.shortName}`).join(", ");
       const r = await registry.checkoutInRoom(this.name, id, items, orderTotals(this.state.cart, catalog, 0).itemsCents, now);
@@ -622,7 +701,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
       notice = `${this.name} checked out: ${r.orders} order${r.orders === 1 ? "" : "s"} in ${r.room.name} now share the $10.00 delivery, sent to the store at ${cityTime(r.room.endsAt, r.room.area.city)}.`;
     }
     const totals = orderTotals(this.state.cart, catalog, fee);
-    const order: Order = { id, placedAt: now, lines, ...totals, delivery, deliveryFeeCents: fee, payment };
+    const order: Order = { id, placedAt: now, lines, ...totals, delivery, deliveryFeeCents: fee, payment, address: savedAddress };
     const kept = [order, ...(this.state.orders ?? [])].filter((o) => now - o.placedAt < ORDER_RETENTION_MS).slice(0, MAX_ORDERS_KEPT);
     // Clear store assistant chat history once the order is placed so the next shopping trip starts fresh.
     void this.sql`DELETE FROM cf_voice_messages`;

@@ -2,15 +2,17 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  ADDRESS_REQUIRED_FOR_ROOM_REFUSAL,
   CURATED_AREA_REFUSAL,
   isInvitedOnlyRoom,
   ROOM_INVITEES_REFUSAL,
   ROOM_MEETING_FAILED_REFUSAL,
   ROOM_NAME_REFUSAL,
   roomEndsAt,
+  type CityId,
   type RoomOverviewItem,
 } from "../../src/shared/rooms";
-import { TEST_SITE_PASSWORD } from "./apply-migrations";
+import { TEST_ADMIN_TOKEN, TEST_SITE_PASSWORD } from "./apply-migrations";
 
 async function signIn(username: string): Promise<string> {
   const res = await exports.default.fetch("https://example.com/api/login", {
@@ -37,6 +39,21 @@ const apiGet = (path: string, cookie?: string) =>
   exports.default.fetch(`https://example.com${path}`, {
     headers: cookie ? { cookie } : {},
   });
+
+async function saveAddress(cookie: string, city: CityId, postalCode: string, hubCode?: string): Promise<void> {
+  const res = await apiPost(
+    "/api/profile/address",
+    {
+      city,
+      street: city === "toronto" ? "123 Queen St W, Apt 4B" : "450 Hayes St, Apt 2A",
+      postalCode,
+      ...(hubCode ? { hubCode } : {}),
+    },
+    cookie,
+  );
+  expect(res.status).toBe(200);
+  await res.json();
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -85,8 +102,53 @@ describe("public and private room routes (Toronto & San Francisco)", () => {
     expect(await tooMany.json()).toEqual({ ok: false, field: "invitees", message: ROOM_INVITEES_REFUSAL });
   });
 
+  it("requires a saved delivery address, suggests closest hub for 3/6-char CA & US codes, and enforces hub/city alignment", async () => {
+    const cookie = await signIn("addrguard1");
+
+    // Room routes require saving an address first.
+    const noAddrPub = await apiPost("/api/rooms/public", { areaCode: "M5V" }, cookie);
+    expect(noAddrPub.status).toBe(409);
+    expect(await noAddrPub.json()).toEqual({ ok: false, field: "address", message: ADDRESS_REQUIRED_FOR_ROOM_REFUSAL });
+
+    // Closest hub accepts both 3-char FSA ("m4s") and 6-char postal ("m5h 2m9"), and rejects distant Ottawa ("K1A") or wrong-country ZIP.
+    const sug3 = await apiPost("/api/profile/suggest-hub", { city: "toronto", postalCode: "m5h" }, cookie);
+    expect(sug3.status).toBe(200);
+    expect(await sug3.json()).toMatchObject({ ok: true, postalCode: "M5H", closestHubCode: "M5V" });
+
+    const sug6 = await apiPost("/api/profile/suggest-hub", { city: "toronto", postalCode: "m5h2m9" }, cookie);
+    expect(sug6.status).toBe(200);
+    expect(await sug6.json()).toMatchObject({ ok: true, postalCode: "M5H 2M9", closestHubCode: "M5V" });
+
+    const ottawa = await apiPost("/api/profile/suggest-hub", { city: "toronto", postalCode: "K1A 0A9" }, cookie);
+    expect(ottawa.status).toBe(400);
+    await ottawa.text();
+
+    const wrongCountry = await apiPost("/api/profile/suggest-hub", { city: "toronto", postalCode: "94102" }, cookie);
+    expect(wrongCountry.status).toBe(400);
+    await wrongCountry.text();
+
+    // Save Toronto M5V address -> starting SF room or M1P room is refused!
+    await saveAddress(cookie, "toronto", "M5H 2M9", "M5V");
+    const wrongCity = await apiPost("/api/rooms/public", { areaCode: "94103" }, cookie);
+    expect(wrongCity.status).toBe(409);
+    expect(await wrongCity.json()).toMatchObject({ ok: false, field: "areaCode" });
+
+    const wrongHub = await apiPost("/api/rooms/public", { areaCode: "M1P" }, cookie);
+    expect(wrongHub.status).toBe(409);
+    expect(await wrongHub.json()).toMatchObject({ ok: false, field: "areaCode" });
+
+    // Admin endpoint includes the user's saved address and allergies.
+    const adminRes = await exports.default.fetch("https://example.com/api/admin/users", {
+      headers: { authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+    });
+    expect(adminRes.status).toBe(200);
+    const adminJson = (await adminRes.json()) as { users: { username: string; address: { hubCode: string } | null }[] };
+    expect(adminJson.users.find((u) => u.username === "addrguard1")?.address?.hubCode).toBe("M5V");
+  });
+
   it("makes no room when RealtimeKit meeting creation fails", async () => {
     const cookie = await signIn("failuser1");
+    await saveAddress(cookie, "san-francisco", "94102", "94103");
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(JSON.stringify({ success: false, errors: ["boom"] }), { status: 500 }),
     );
@@ -104,6 +166,9 @@ describe("public and private room routes (Toronto & San Francisco)", () => {
     const anaCookie = await signIn("anashop1");
     const bobCookie = await signIn("bobshop1");
     const carlCookie = await signIn("carlshop1");
+    await saveAddress(anaCookie, "san-francisco", "94102", "94103");
+    await saveAddress(bobCookie, "san-francisco", "94122", "94122");
+    await saveAddress(carlCookie, "san-francisco", "94110", "94110");
 
     let meetingCalls = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
@@ -140,27 +205,37 @@ describe("public and private room routes (Toronto & San Francisco)", () => {
     expect(meetingCalls).toBe(2);
 
     // 4. Second private room by Bob while open is refused with existingRoomId.
-    const secondPriv = await apiPost("/api/rooms/private", { name: "Second Room", areaCode: "M5V", invitees: [] }, bobCookie);
+    const secondPriv = await apiPost("/api/rooms/private", { name: "Second Room", areaCode: "94122", invitees: [] }, bobCookie);
     expect(secondPriv.status).toBe(409);
     expect(await secondPriv.json()).toMatchObject({ ok: false, field: "existing", existingRoomId: priv.room.key });
 
-    // 5. Carl (non-invitee) sees minimal invite-only card and cannot enter Bob's private room.
+    // 5. Carl (non-invitee) does NOT see Bob's private room at all in /api/rooms and cannot enter it (403).
     const carlRooms = (await (await apiGet("/api/rooms", carlCookie)).json()) as { rooms: RoomOverviewItem[] };
-    expect(carlRooms.rooms.find((r) => r.key === priv.room.key)).toEqual({
-      key: priv.room.key,
-      invitedOnly: true,
-      creator: "bobshop1",
-    });
+    expect(carlRooms.rooms.find((r) => r.key === priv.room.key)).toBeUndefined();
     const carlEnterPriv = await apiPost("/api/rooms/enter", { room: priv.room.key }, carlCookie);
     expect(carlEnterPriv.status).toBe(403);
 
-    // 6. Carl enters Ana's public room, then Bob invites Carl to his private room: Carl stays in Ana's public room.
+    // 6. Carl enters Ana's public room, then Bob invites Carl to his private room: Carl stays in Ana's public room and now sees Bob's room.
     expect((await apiPost("/api/rooms/enter", { room: pub1.room.key }, carlCookie)).status).toBe(200);
     expect((await apiPost("/api/rooms/private/allow", { roomId: priv.room.key, username: "carlshop1" }, bobCookie)).status).toBe(200);
     const carlAfter = (await (await apiGet("/api/rooms", carlCookie)).json()) as { mine: { key: string } | null; rooms: RoomOverviewItem[] };
     expect(carlAfter.mine?.key).toBe(pub1.room.key);
     const carlPrivCard = carlAfter.rooms.find((r) => r.key === priv.room.key);
     expect(carlPrivCard && !isInvitedOnlyRoom(carlPrivCard) && carlPrivCard.name === "Sunset Friends").toBe(true);
+
+    // 7. Deleting Bob via admin delete purges Bob's private room so no ghost room remains.
+    const delRes = await exports.default.fetch("https://example.com/api/admin/users/delete", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${TEST_ADMIN_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ usernames: ["bobshop1"] }),
+    });
+    expect(delRes.status).toBe(200);
+    await delRes.json();
+    const carlAfterDelete = (await (await apiGet("/api/rooms", carlCookie)).json()) as { rooms: RoomOverviewItem[] };
+    expect(carlAfterDelete.rooms.find((r) => r.key === priv.room.key)).toBeUndefined();
   });
 
   it("reuses saved meeting ids for both curated public areas and private creators across hours", async () => {
@@ -188,6 +263,7 @@ describe("public and private room routes (Toronto & San Francisco)", () => {
 
   it("refuses a checked-out creator before calling RealtimeKit createMeeting", async () => {
     const cookie = await signIn("chkuser1");
+    await saveAddress(cookie, "toronto", "M5H 2M9", "M5V");
     const r = env.Registry.getByName("main");
     const now = Date.now();
     const m2n = { code: "M2N", label: "North York (M2N)", city: "toronto" as const, lat: 43.7674, lng: -79.411 };
@@ -205,6 +281,7 @@ describe("public and private room routes (Toronto & San Francisco)", () => {
 
   it("refuses late entry to a private room during Last_Call with its end time", async () => {
     const cookie = await signIn("lateuser1");
+    await saveAddress(cookie, "toronto", "M5H 2M9", "M5V");
     const r = env.Registry.getByName("main");
     const now = Date.now();
     const area = { code: "M5V", label: "Downtown Toronto (M5V)", city: "toronto" as const, lat: 43.6384, lng: -79.4043 };

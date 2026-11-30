@@ -23,6 +23,7 @@ const env = Object.fromEntries(
 );
 const [command, ...names] = process.argv.slice(2);
 const time = (ms) => new Date(ms).toLocaleString("sv-SE", { timeZone: "America/Toronto" });
+const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
 
 if (command === "setup") {
   if (env.VM_ADMIN_TOKEN) {
@@ -62,7 +63,27 @@ const call = async (method, path, body) => {
 
 if (command === "list") {
   const { users, max } = await call("GET", "/api/admin/users");
-  for (const u of users) console.info(`${u.username.padEnd(16)} created ${time(u.createdAt)}   last sign-in ${time(u.lastSeenAt)}`);
+  for (const u of users) {
+    console.info(`${u.username.padEnd(16)} created ${time(u.createdAt)}   last sign-in ${time(u.lastSeenAt)}`);
+    const addr = u.address
+      ? `${u.address.street}, ${u.address.postalCode} -> ${u.address.hubName} (${u.address.city}, ${u.address.distanceKm} km)`
+      : "not saved yet";
+    const allergies =
+      u.allergies === null ? "not told yet" : u.allergies.length === 0 ? "none" : u.allergies.join(", ");
+    console.info(`  address:   ${addr}`);
+    console.info(`  allergies: ${allergies}`);
+    const orders = u.orders ?? [];
+    if (orders.length === 0) {
+      console.info(`  orders:    none`);
+    } else {
+      console.info(`  orders:    ${orders.length}`);
+      for (const o of orders) {
+        console.info(
+          `    - ${o.id} (${time(o.placedAt)}) · ${dollars(o.totalCents)} · ${o.delivery} · ${o.summary}${o.addressText ? ` · to ${o.addressText}` : ""}`,
+        );
+      }
+    }
+  }
   console.info(`${users.length} of ${max} names used`);
 } else if (command === "delete" && names.length) {
   console.info(`This deletes ${names.join(", ")}: the name and that shopper's cart, allergies and conversation. It cannot be undone.`);

@@ -3,9 +3,9 @@
 // Store, Checkout) in BOTH Dark_Theme and Light_Theme with axe-core in real Chrome.
 // Also verifies: zero console errors on the Login_Page before sign-in, remembered theme carries across pages,
 // and Setup h1 focus on first mount.
-// Usage: SITE_PASSWORD=... [ROOM="Toronto West"] node scripts/e2e/a11y-scan.mjs <username> <voice.wav>
+// Usage: SITE_PASSWORD=... [ROOM="Downtown Toronto (M5V)"] node scripts/e2e/a11y-scan.mjs <username> <voice.wav>
 import { AxeBuilder } from "@axe-core/playwright";
-import { BASE, enterRoom, goToStore, launchChrome, logger, signIn } from "./chrome-session.mjs";
+import { BASE, ensureAddress, enterRoom, goToStore, launchChrome, logger, signIn } from "./chrome-session.mjs";
 
 const [user, wav] = process.argv.slice(2);
 const log = logger();
@@ -67,27 +67,29 @@ try {
   await signIn(page, user, process.env.SITE_PASSWORD, log);
   await page.waitForTimeout(1500);
   verify("dashboard: remembered light mode from login", (await page.locator("html").getAttribute("data-theme")) === "light");
-  // Return to dark mode as baseline before scanning both themes.
+  // Return to dark mode as baseline, scan the Step 2/Step 3 pre-filled address editor + disabled tabs + preview cards.
   await page.locator(".theme-toggle-btn").click();
-  await scanBothThemes("dashboard: without private room");
+  await scanBothThemes("dashboard: address editor open and disabled tabs");
 
-  // 2. Create a private room (or keep existing open one) and scan dashboard with a private room + RadiusMap.
-  const createBtn = page.getByRole("button", { name: "Create a private room" });
-  if (await createBtn.count()) {
-    await createBtn.click();
-    await page.getByLabel("Room name").fill("A11y Scan Room");
-    await page.getByLabel("Postal or ZIP code").fill("M5V 2T6");
-    await page.getByRole("button", { name: "Create", exact: true }).click();
-    // Wait for either success (form closes and Create button returns) or refusal (problem-box appears).
-    await Promise.race([
-      createBtn.waitFor({ state: "visible", timeout: 15_000 }),
-      page.locator(".dash-msg .problem-box").waitFor({ state: "visible", timeout: 15_000 }),
-    ]);
-    const cancelBtn = page.getByRole("button", { name: "Cancel", exact: true });
-    if (await cancelBtn.isVisible()) await cancelBtn.click();
+  await ensureAddress(page, log, "toronto", "M5V");
+  await scanBothThemes("dashboard: Public rooms tab (sorted hub cards)");
+
+  // 2. Switch to Private rooms tab, scan the + Create private room card (collapsed and expanded), create a private room, and scan again.
+  await page.getByRole("tab", { name: /^Private rooms/ }).click();
+  await scanBothThemes("dashboard: Private rooms tab (+ Create card collapsed)");
+
+  const createPrivBtn = page.getByRole("button", { name: "+ Create private room" });
+  if (await createPrivBtn.count()) {
+    await createPrivBtn.click();
+    await scanBothThemes("dashboard: Private rooms tab (+ Create form expanded)");
+    await page.getByLabel(/Room name/).fill("A11y Scan Room");
+    await page.getByRole("button", { name: "Start private room", exact: true }).click();
+    await page.locator("li.room-card.mine", { hasText: "A11y Scan Room" }).waitFor({ timeout: 15_000 });
+    await scanBothThemes("dashboard: Private rooms tab with owned room");
   }
-  await enterRoom(page, process.env.ROOM ?? "Toronto West", log);
-  await scanBothThemes("dashboard: with private room and entered room");
+
+  await enterRoom(page, process.env.ROOM ?? "Downtown Toronto (M5V)", log);
+  await scanBothThemes("dashboard: Public rooms tab with entered room");
 
   // 3. Setup page: verify h1 focus on initial open and scan both themes (Requirement 20.1).
   await page.goto(`${BASE}/setup`);

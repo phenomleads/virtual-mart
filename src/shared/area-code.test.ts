@@ -38,6 +38,10 @@ const arbValidCanadian = fc
     return `${lead}${fsa}${sep}${d2}${applyCase(c3, l3)}${d3}${trail}`;
   });
 
+const arbValidCanadianFsa = fc
+  .tuple(arbOuterSpace, arbCaFirst, fc.boolean(), arbDigit, arbCaLetter, fc.boolean(), arbOuterSpace)
+  .map(([lead, c1, l1, d1, c2, l2, trail]) => `${lead}${applyCase(c1, l1)}${d1}${applyCase(c2, l2)}${trail}`);
+
 const arbValidUsZip = fc
   .tuple(
     arbOuterSpace,
@@ -48,10 +52,10 @@ const arbValidUsZip = fc
   .map(([lead, zip5, plus4, trail]) => `${lead}${zip5}${plus4 ? `-${plus4}` : ""}${trail}`);
 
 const validCleanedRe =
-  /^([ABCEGHJKLMNPRSTVXY]\d[ABCEGHJKLMNPRSTVWXYZ][ -]?\d[ABCEGHJKLMNPRSTVWXYZ]\d|\d{5}(?:-\d{4})?)$/;
+  /^([ABCEGHJKLMNPRSTVXY]\d[ABCEGHJKLMNPRSTVWXYZ](?:[ -]?\d[ABCEGHJKLMNPRSTVWXYZ]\d)?|\d{5}(?:-\d{4})?)$/;
 
 describe("Feature: phase3-addons, Property 1: Code normalization", () => {
-  it("normalizes any valid Canadian postal code spelling to A1A 1A1 and is idempotent on displayCode", () => {
+  it("normalizes any valid 6-char Canadian postal code spelling to A1A 1A1 and is idempotent on displayCode", () => {
     fc.assert(
       fc.property(arbValidCanadian, (input) => {
         const res = normalizeAreaCode(input);
@@ -60,6 +64,20 @@ describe("Feature: phase3-addons, Property 1: Code normalization", () => {
         const dispLen = res.ok ? res.displayCode.length : 0;
         const roundTrip = res.ok ? normalizeAreaCode(res.displayCode) : null;
         expect([res.ok, country, keyLen, dispLen, roundTrip]).toEqual([true, "CA", 3, 7, res]);
+      }),
+      { numRuns: 150 },
+    );
+  });
+
+  it("normalizes any valid 3-char Canadian FSA (e.g. m5v -> M5V) and is idempotent on displayCode", () => {
+    fc.assert(
+      fc.property(arbValidCanadianFsa, (input) => {
+        const res = normalizeAreaCode(input);
+        const country = res.ok ? res.country : null;
+        const keyLen = res.ok ? res.lookupKey.length : 0;
+        const dispLen = res.ok ? res.displayCode.length : 0;
+        const roundTrip = res.ok ? normalizeAreaCode(res.displayCode) : null;
+        expect([res.ok, country, keyLen, dispLen, roundTrip]).toEqual([true, "CA", 3, 3, res]);
       }),
       { numRuns: 150 },
     );

@@ -88,15 +88,34 @@ describe("ShopperAgent chat history persistence and cart status announcements", 
       },
     ]);
 
-    // Add an item and place an order: conversation clears to [] in vm_state and stays empty on reconnect.
+    // Add an item: attempting to order BEFORE saving a delivery address is refused on the server.
     const cartAdded = waitForMessage(second.ws, (m) => m.type === "vm_status");
     second.ws.send(JSON.stringify({ type: "cart_set", productId: "tomato-roma", quantity: 1 }));
     await cartAdded;
 
+    const noAddrRefused = waitForMessage(second.ws, (m) => m.type === "vm_refused" && m.reason === "order_refused");
+    second.ws.send(JSON.stringify({ type: "place_order", delivery: { kind: "alone" }, payment: "on_delivery" }));
+    const refusedMsg = await noAddrRefused;
+    expect(refusedMsg.message).toMatch(/Save your delivery address/);
+
+    // Save a Toronto delivery address, then place the order: conversation clears to [] and order records the address.
+    const addrRes = await exports.default.fetch("https://example.com/api/profile/address", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ city: "toronto", street: "123 Queen St W, Apt 4B", postalCode: "M5H" }),
+    });
+    expect(addrRes.status).toBe(200);
+    const addrBody = (await addrRes.json()) as { ok: true; address: { hubCode: string; postalCode: string } };
+    expect(addrBody.address).toMatchObject({ hubCode: "M5V", postalCode: "M5H" });
+
     const clearedState = waitForMessage(second.ws, (m) => m.type === "vm_state" && Array.isArray(m.conversation) && m.conversation.length === 0);
     const ordered = waitForMessage(second.ws, (m) => m.type === "vm_order");
     second.ws.send(JSON.stringify({ type: "place_order", delivery: { kind: "alone" }, payment: "on_delivery" }));
-    await Promise.all([clearedState, ordered]);
+    const [, orderEvent] = await Promise.all([clearedState, ordered]);
+    expect((orderEvent.order as { address?: { street: string; hubCode: string } }).address).toMatchObject({
+      street: "123 Queen St W, Apt 4B",
+      hubCode: "M5V",
+    });
     second.ws.close();
 
     const third = await openAgentSocket(username, cookie);

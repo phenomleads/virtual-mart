@@ -36,6 +36,11 @@ export function OrderSummary({ order }: { order: OrderView }) {
         <strong>Placed:</strong> {placedDate(order)} · {order.itemCount} item{order.itemCount === 1 ? "" : "s"} · {paymentText(order.payment)}
       </p>
       <p className="sub">{order.lines.map((l) => `${l.quantity} × ${l.shortName}`).join(", ")}</p>
+      {order.address && (
+        <p>
+          <strong>Delivering to:</strong> {order.address.street}, {order.address.postalCode} ({order.address.hubName})
+        </p>
+      )}
       <p>
         <strong>Delivery:</strong> {deliveryText(order)}
       </p>

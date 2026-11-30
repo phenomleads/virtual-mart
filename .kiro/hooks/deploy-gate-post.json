@@ -10,7 +10,8 @@
         "type": "command",
         "command": "bash .kiro/hooks/scripts/deploy-gate.sh post",
         "timeout": 90
-      }
+      },
+      "enabled": true
     }
   ]
 }

@@ -10,10 +10,13 @@ export function ThemeToggle({
   announcer,
   onThemeChange,
   className,
+  speak = true,
 }: {
   announcer: Announcer;
   onThemeChange?: (theme: Theme) => void;
   className?: string;
+  /** Set false on screens driven by OS screen readers (VoiceOver/NVDA) to avoid overlapping speechSynthesis. */
+  speak?: boolean;
 }) {
   const theme = useSyncExternalStore(subscribeTheme, getTheme);
   const isLight = theme === "light";
@@ -24,7 +27,7 @@ export function ThemeToggle({
     onThemeChange?.(next);
     const notice = next === "light" ? "Light mode on" : "Dark mode on";
     announcer.say(notice);
-    void say(notice);
+    if (speak) void say(notice);
   };
 
   return (

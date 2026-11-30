@@ -80,6 +80,8 @@ write_case block fs_write ".git/config"
 write_case block fs_write "../other-project/file.ts"
 write_case block fs_write "worker-configuration.d.ts"
 write_case block str_replace "src/client/routeTree.gen.ts"
+write_case block fs_write "src/shared/area-table.ts"
+write_case block str_replace "src/shared/area-table.ts"
 write_case allow fs_write "src/client/routes/dashboard.tsx"
 write_case allow fs_write ".spike-out/notes.txt"
 

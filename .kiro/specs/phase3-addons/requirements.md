@@ -88,7 +88,7 @@ Sources: the user's feature list and clarify answers for this spec; phase 1 spec
 - **Session_API**: the server route that tells the page whether the browser is signed in.
 - **Cost_Auditor**: the read-only cost-auditor custom agent (.kiro/agents/).
 - **A11y_Reviewer**: the read-only a11y-reviewer custom agent (.kiro/agents/).
-- **Live_Site**: https://virtual-mart.phenomleads.workers.dev.
+- **Live_Site**: https://virtual-mart.phenomleads.com.
 
 ## Requirements
 
@@ -101,7 +101,7 @@ Sources: the user's feature list and clarify answers for this spec; phase 1 spec
 1. WHEN a shopper submits a Postal_Code in the form A1A 1A1, a1a1a1 or A1A-1A1, THE Code_Normalizer SHALL return the code in upper case in the form "A1A 1A1".
 2. WHEN a shopper submits a ZIP_Code in the form 12345 or 12345-6789, THE Code_Normalizer SHALL return the first 5 digits ("12345").
 3. THE Code_Normalizer SHALL remove spaces at the start and end of the typed text before checking the form.
-4. IF the typed text matches neither the Postal_Code forms nor the ZIP_Code forms, THEN THE Virtual_Mart SHALL show and speak "Enter a Canadian postal code like M5V 2T6 or a US ZIP code like 94103."
+4. IF the typed text matches neither the Postal_Code forms nor the ZIP_Code forms, THEN THE Virtual_Mart SHALL refuse it with "Enter a Canadian postal code like M5V 2T6 or a US ZIP code like 94103." (As built, the Dashboard offers only the curated areas of Addendum A item A1 in a select, so this refusal is a server-side guard for direct API calls.)
 5. THE Code_Normalizer SHALL return the same result when given its own output as input (normalizing twice equals normalizing once).
 
 ### Requirement 2: Area lookup for Ontario and California (geocoding)
@@ -115,7 +115,7 @@ Sources: the user's feature list and clarify answers for this spec; phase 1 spec
 3. THE Area_Table SHALL hold only Ontario FSAs and California ZCTAs, each with a latitude and longitude.
 4. THE Area_Table SHALL be part of the source code; THE Virtual_Mart SHALL use no D1 table and no D1 migration for locations.
 5. THE Code_Lookup SHALL answer without any network call (no third-party geocoding service at run time).
-6. IF a normalized Area_Code is not in the Area_Table, THEN THE Virtual_Mart SHALL show and speak "Only Ontario and California postal codes are supported for now."
+6. IF a normalized Area_Code is not in the Area_Table or not one of the curated areas (Addendum A item A1), THEN THE Virtual_Mart SHALL refuse it on the server with a plain-words message.
 7. THE Area_Script SHALL compute each FSA center from the Statistics Canada FSA boundary file and each ZCTA center from the US Census ZCTA Gazetteer file, and SHALL write the Area_Table once; the Area_Table SHALL be re-created only by running the Area_Script again.
 8. THE Area_Script SHALL write, at the top of the Area_Table file, the source file names, download dates and licences (Statistics Canada: Open Government Licence - Canada; US Census Gazetteer: public domain).
 9. THE licence of the Statistics Canada FSA boundary file SHALL be checked on its official page and recorded in PRD01 before the Area_Script uses the file.
@@ -135,14 +135,14 @@ Sources: the user's feature list and clarify answers for this spec; phase 1 spec
 
 #### Acceptance Criteria
 
-1. THE Dashboard SHALL offer a "Create a private room" control next to the 4 Fixed_Rooms; THE 4 Fixed_Rooms SHALL stay unchanged.
-2. WHEN a shopper creates a Private_Room, THE Dashboard SHALL ask for a room name, an Area_Code and, optionally, at most 4 usernames to invite (the room holds 5 Room_Places, one of them the Creator's).
+1. THE Dashboard SHALL offer room creation in three steps (Addendum A item A1): Step 1 a Toronto / San Francisco city switcher, Step 2 a select of that city's curated areas (11 in all), Step 3 a Public / Private select. The 4 Fixed_Rooms of phase 2 are replaced by Public_Rooms created on demand (no empty preloaded rooms).
+2. WHEN a shopper creates a Private_Room, THE Dashboard SHALL ask for a room name, the area from Step 2 and, optionally, at most 4 usernames to invite (the room holds 5 Room_Places, one of them the Creator's).
 3. IF the room name, after removing spaces at the start and end, is shorter than 3 or longer than 40 characters, THEN THE Dashboard SHALL refuse it and say "Room names are 3 to 40 characters."
-4. IF the Area_Code is refused by Requirement 1 or Requirement 2, THEN THE Dashboard SHALL keep the form open with the entered values and move focus to the Area_Code field.
+4. IF the creation is refused, THEN THE Dashboard SHALL keep the form open with the entered values and move focus to the field at fault.
 5. IF a shopper who already has an active Private_Room tries to create another, THEN THE Registry SHALL refuse and THE Dashboard SHALL say "You already have a private room open. It ends at <time>."
 6. WHEN the Registry creates a Private_Room, THE Registry SHALL put the Creator on the Allowlist, enter the Creator into the room and start the Room_Hour.
 7. WHEN a Room_Hour of a Private_Room ends, THE Registry SHALL close that Private_Room, and THE Creator SHALL then be free to create a new Private_Room.
-8. WHEN a Private_Room is created, THE Virtual_Mart SHALL announce once through the StatusAnnouncer and speak "Private room <name> created. You are in the room."
+8. WHEN a Private_Room is created, THE Virtual_Mart SHALL announce "Private room <name> created. You are in the room." once through the StatusAnnouncer. THE Dashboard SHALL not also speak it with the Speech_Module, so browser speech never talks over VoiceOver or NVDA (Addendum A item A8).
 9. IF a shopper submits more than 4 usernames to invite at creation, THEN THE Virtual_Mart SHALL refuse the creation, keep the form open with the entered values and say "You can invite up to 4 people when you create a room."
 
 ### Requirement 5: Allowlist (F1)
@@ -195,7 +195,7 @@ Sources: the user's feature list and clarify answers for this spec; phase 1 spec
 3. THE Room_Map SHALL have an accessible title ("Map of the area around <FSA or ZIP>") and a text description that names the code, the province or state, and the 10 km circle.
 4. THE Distance_Calculator SHALL place each N, S, E and W marker at 10 km (plus or minus 0.1 km) from the center.
 5. THE Distance_Calculator SHALL return 0 km for the same point and the same distance in both directions between two points.
-6. THE Registry SHALL decide entry to a Private_Room only from the Allowlist and the room rules; distance SHALL take no part in the decision.
+6. THE Registry SHALL decide entry to a Private_Room only from the Allowlist and the room rules; distance SHALL take no part in that decision. For Public_Rooms, THE Registry SHALL refuse to create a new Public_Room in the same area or within 10 km (Haversine, PUBLIC_ROOM_OVERLAP_KM) of an open Public_Room, and SHALL name that room so the shopper can enter it instead.
 7. THE Room_Map SHALL use only declared Color_Pairs, with lines and markers at a contrast of at least 3:1 against the map background in both Themes.
 
 ### Requirement 9: Private_Room voice (F1)
@@ -206,9 +206,9 @@ Sources: the user's feature list and clarify answers for this spec; phase 1 spec
 
 1. WHEN a Creator creates a first Private_Room, THE Virtual_Mart SHALL create one Room_Meeting for that Creator and save its id.
 2. WHEN a Creator creates a later Private_Room, THE Virtual_Mart SHALL reuse that Creator's saved Room_Meeting.
-3. THE Virtual_Mart SHALL hold at most 15 private Room_Meetings (one per username) and SHALL keep each one after its room closes.
+3. THE Virtual_Mart SHALL hold at most 15 private Room_Meetings (one per username) and at most 11 public Room_Meetings (one per curated area, table area_meetings), and SHALL keep and reuse each one after its room closes.
 4. IF creating a Room_Meeting fails, THEN THE Registry SHALL not create the Private_Room and THE Dashboard SHALL say "The private room could not be created. Try again in a minute."
-5. THE Block party voice caps SHALL stay as in phase 2 Addendum A: a J hold ends after 10 minutes, the browser leaves the voice chat after 10 minutes without J, and the server removes the shopper from the Room_Meeting at the end of the Room_Hour with one one-shot alarm.
+5. THE Block party voice caps SHALL stay as in phase 2 Addendum A: a J hold ends after 10 minutes, the browser leaves the voice chat after 10 minutes without J, and the server removes the shopper from the Room_Meeting at the end of the Room_Hour with one one-shot alarm. In addition (Addendum A item A2), the browser leaves the voice chat 2 seconds after J is released (ROOM_AFTER_RELEASE_MS), and the server removes the participant (RealtimeKit kick) on POST /api/room/leave and when it closes an idle socket.
 
 ### Requirement 10: Light and dark mode (F2)
 
@@ -218,7 +218,7 @@ Sources: the user's feature list and clarify answers for this spec; phase 1 spec
 
 1. THE Login_Page, THE Setup_Page, THE Dashboard and THE Store_Page (including the Checkout_Screen) SHALL each show a Theme_Toggle button in the page header whose text is "Light mode" while Dark_Theme is on and "Dark mode" while Light_Theme is on, with `aria-pressed` true while Light_Theme is on.
 2. WHEN the shopper presses the Theme_Toggle on any page, THE Virtual_Mart SHALL switch the Theme on the current page without reloading it.
-3. WHEN the Theme changes, THE Virtual_Mart SHALL announce the new Theme once through the StatusAnnouncer and speak it once through the Speech_Module ("Light mode on" or "Dark mode on").
+3. WHEN the Theme changes, THE Virtual_Mart SHALL announce the new Theme once through the StatusAnnouncer ("Light mode on" or "Dark mode on"); THE Store_Page SHALL also speak it once through the Speech_Module, and THE Dashboard SHALL not speak it (Addendum A item A8).
 4. WHEN the shopper says "switch to light mode" or "switch to dark mode" to the Store_Assistant, THE Turn_Handler SHALL recognize the command in code, with no model call, and THE Store_Page SHALL switch the Theme.
 5. WHEN the shopper asks for the Theme that is already on, THE Store_Assistant SHALL say "Light mode is already on" or "Dark mode is already on" and change nothing.
 6. THE Virtual_Mart SHALL remember the chosen Theme in the browser, and THE Login_Page, THE Setup_Page, THE Dashboard and THE Store_Page SHALL open in the remembered Theme, or in Dark_Theme when no Theme was chosen.
@@ -249,12 +249,12 @@ Sources: the user's feature list and clarify answers for this spec; phase 1 spec
 
 #### Acceptance Criteria
 
-1. THE Image_Script SHALL draw one Product_Picture for each of the 20 new products, as a 512 x 512 pixel JPEG.
-2. EACH new Product_Picture SHALL use the same dark-slate background as the existing Product_Pictures.
+1. THE Image_Script (scripts/art/gen-products.mjs) SHALL generate one Product_Picture for each of the 20 new products, as a 512 x 512 pixel JPEG.
+2. EACH new Product_Picture SHALL match the studio look and dark-slate background of the existing Product_Pictures.
 3. EACH new Product_Picture SHALL contain no text, letters, numbers, logos or real brand marks.
-4. THE Image_Script SHALL use no AI image model (no FLUX) and no 3D rendering.
+4. THE Image_Script SHALL use FLUX.1 schnell on Workers AI, as for the first 10 pictures (user decision, superseding the earlier "no FLUX" plan), and no 3D rendering. Migration 0006_product_images.sql links the pictures to the products.
 5. THE 10 existing FLUX.1 schnell Product_Pictures SHALL stay unchanged.
-6. THE public/products/manifest.json file SHALL record, for each new Product_Picture, the Image_Script name, the date and the licence (our own work under the repository licence).
+6. THE public/products/manifest.json file SHALL record, for each new Product_Picture, the Image_Script name, the model, the date and the licence.
 
 ### Requirement 13: Block party link to the Dashboard (F4)
 
@@ -441,3 +441,17 @@ Each line below was read from scratchpad/hard-rules.md on 2026-11-11 and is quot
 8. At most 4 Invitees at creation, so the room holds 5 with the Creator (Requirements 4.2, 4.9).
 9. If the RealtimeKit SDK cannot select a microphone device, the Block party (J) uses the default microphone and the Talk_Panel says so next to the Mic_Selector (Requirement 14.7). The F channel and the setup check always use the chosen microphone.
 10. Removing a username from an Allowlist is out of scope; rooms simply lapse at the end of their Room_Hour (see Out of scope).
+
+## Addendum A: refinements made while building (as built, live at the Live_Site)
+
+These changes were made during implementation and testing with the user. Where they differ from a requirement above, the addendum wins.
+
+- **A1 Rooms by city and curated area.** The 4 fixed Toronto rooms are replaced. The Dashboard has Step 1 a Toronto / San Francisco switcher, Step 2 a select of curated areas (6 Toronto FSAs, 5 San Francisco ZIPs; CURATED_AREAS in src/shared/rooms.ts), Step 3 a Public / Private select. Public_Rooms (ids `pub_<area>_<time>`) are created on demand; there are no empty preloaded rooms. Free-text postal and ZIP entry is not shown.
+- **A2 Public room 10 km guard.** A new Public_Room is refused in the same area or within 10 km (PUBLIC_ROOM_OVERLAP_KM) of an open Public_Room; the message names that room so the shopper enters it. Private_Rooms are not limited by distance.
+- **A3 Reusable meetings.** Up to 11 public-area RealtimeKit meetings (table area_meetings) and up to 15 per-creator private meetings (table user_meetings) are created once and reused; none are deleted.
+- **A4 Leaving the voice chat (Option 2B).** The browser mutes at once on J release and leaves RealtimeKit after 2 seconds (ROOM_AFTER_RELEASE_MS, one-shot, cleared on a new J press); the server also removes the participant (kick) on POST /api/room/leave and when it closes an idle socket. Then "Block party off." is announced and "block party disabled" spoken.
+- **A5 Microphone setup (Option 1B).** Setup is driven by the microphone permission: a returning shopper whose permission is granted skips Setup and goes to the store; a "Test microphone" link opens Setup on demand.
+- **A6 Store details.** The store chat persists across visits and is cleared when an order is placed; the tax line reads "Tax (13%)"; room times show ET and PT; product lists have a "Show all" button; scrollbars are always visible.
+- **A7 Live address.** The site runs at https://virtual-mart.phenomleads.com (custom domain in wrangler.jsonc).
+- **A8 Dashboard is silent.** The Dashboard announces through the StatusAnnouncer only and never speaks with browser speech (ThemeToggle speak={false}), so it never talks over VoiceOver or NVDA. The Store_Page keeps its spoken cues.
+- **A9 Product pictures.** The 20 new pictures were generated with FLUX.1 schnell (scripts/art/gen-products.mjs, migration 0006_product_images.sql) so they match the first 10 (Requirement 12).

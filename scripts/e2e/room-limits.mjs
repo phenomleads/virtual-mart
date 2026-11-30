@@ -28,6 +28,18 @@ const call = async (cookie, path, body) => {
 };
 
 const cookies = await Promise.all(args.map(signIn));
+const roomCode = /^pub_([A-Z0-9]{3,5})_/.exec(room)?.[1] ?? "M5V";
+const roomCity = /^\d/.test(roomCode) ? "san-francisco" : "toronto";
+await Promise.all(
+  cookies.map((c) =>
+    call(c, "/api/profile/address", {
+      city: roomCity,
+      street: roomCity === "toronto" ? "123 Queen St W" : "450 Hayes St",
+      postalCode: roomCode,
+      hubCode: roomCode,
+    }),
+  ),
+);
 const results = await Promise.all(cookies.map((c) => call(c, "/api/rooms/enter", { room })));
 results.forEach((r, i) => log(`${args[i]}: ${r.ok ? `in ${r.room.name} until ${new Date(r.room.endsAt).toLocaleTimeString("en-US", { timeZone: "America/Toronto" })}` : `refused: ${r.message}`}`));
 const view = (await call(cookies[0], "/api/rooms")).rooms.find((r) => r.key === room);

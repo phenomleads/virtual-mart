@@ -56,6 +56,27 @@
   flex-direction: column;
   gap: 10px;
   min-height: 0;
+  overflow: hidden;
+}
+
+/* Always-visible, high-contrast scrollbars inside the Stage on macOS and Windows (tokens.css colors only). */
+.stage *::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+.stage *::-webkit-scrollbar-track {
+  background: var(--d-panel-2);
+  border-radius: 8px;
+  border: 1px solid var(--d-edge);
+}
+.stage *::-webkit-scrollbar-thumb {
+  background: var(--d-input-edge);
+  border-radius: 8px;
+  border: 2px solid var(--d-panel-2);
+  min-height: 36px;
+}
+.stage *::-webkit-scrollbar-thumb:hover {
+  background: var(--d-gold);
 }
 .col > h2 {
   font-size: 34px;
@@ -255,7 +276,8 @@
 .talk-scroll {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow-y: scroll;
+  padding-right: 8px;
   display: flex;
   flex-direction: column-reverse; /* newest line stays in view */
 }
@@ -442,8 +464,8 @@
   /* Rows grow with their text; the list scrolls when 6 cards do not fit (user, 2026-11-09). */
   grid-auto-rows: max-content;
   align-content: start;
-  overflow-y: auto;
-  padding-right: 4px;
+  overflow-y: scroll;
+  padding-right: 8px;
   gap: 10px;
 }
 .card {
@@ -574,7 +596,8 @@
   padding: 0;
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow-y: scroll;
+  padding-right: 8px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -701,7 +724,8 @@
   flex-direction: column;
   gap: 10px;
   min-height: 0;
-  overflow-y: auto;
+  overflow-y: scroll;
+  padding-right: 8px;
 }
 .stage fieldset {
   border: 2px solid var(--d-edge);

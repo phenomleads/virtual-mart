@@ -27,14 +27,19 @@ describe("push-to-talk examples (Requirement 5)", () => {
     expect(run([down("KeyF", { repeat: true })]).state).toEqual(IDLE);
     expect(run([down("KeyF", { typing: true })]).state).toEqual(IDLE);
   });
+  it("releases an active J hold immediately if Command (Meta) is pressed on macOS", () => {
+    const r = run([down("KeyJ"), { type: "armed", key: "J" }, down("MetaLeft", { modifier: true, meta: true })]);
+    expect(r.state).toEqual(IDLE);
+    expect(r.effects).toContainEqual({ type: "release", key: "J", reason: "meta" });
+  });
 });
 
 const keyArb = fc.constantFrom<PttKey>("F", "J");
 const eventArb: fc.Arbitrary<PttEvent> = fc.oneof(
-  fc.record({ type: fc.constant("keydown" as const), code: fc.constantFrom("KeyF", "KeyJ", "KeyA", "Space"), repeat: fc.boolean(), modifier: fc.boolean(), typing: fc.boolean() }),
-  fc.record({ type: fc.constant("keyup" as const), code: fc.constantFrom("KeyF", "KeyJ", "KeyA") }),
+  fc.record({ type: fc.constant("keydown" as const), code: fc.constantFrom("KeyF", "KeyJ", "KeyA", "Space", "MetaLeft"), repeat: fc.boolean(), modifier: fc.boolean(), meta: fc.boolean(), typing: fc.boolean() }),
+  fc.record({ type: fc.constant("keyup" as const), code: fc.constantFrom("KeyF", "KeyJ", "KeyA", "MetaLeft") }),
   fc.record({ type: fc.constant("armed" as const), key: keyArb }),
-  fc.record({ type: fc.constant("cancel" as const), reason: fc.constantFrom("blur" as const, "cap" as const, "hidden" as const) }),
+  fc.record({ type: fc.constant("cancel" as const), reason: fc.constantFrom("blur" as const, "cap" as const, "hidden" as const, "meta" as const) }),
 );
 
 describe("Property 6: F and J are never both active (Requirement 5.10)", () => {

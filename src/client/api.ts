@@ -1,9 +1,9 @@
 // Typed calls to the Worker API.
 import type { Allergen, Product } from "../shared/catalog";
 import type { OrderView } from "../shared/orders";
-import type { AnyRoomId, MyRoom, PrivateRoomId, RoomDetail, RoomOverviewItem } from "../shared/rooms";
+import type { AnyRoomId, CityId, DeliveryAddress, HubOption, MyRoom, PrivateRoomId, RoomDetail, RoomOverviewItem } from "../shared/rooms";
 
-export type PrivateRoomField = "name" | "areaCode" | "invitees" | "existing" | null;
+export type PrivateRoomField = "name" | "areaCode" | "invitees" | "existing" | "address" | "city" | "street" | "postalCode" | "hubCode" | null;
 type Fail = {
   ok: false;
   message: string;
@@ -47,10 +47,22 @@ export const api = {
     call<{ room: MyRoom }>("/api/rooms/private", post(input)),
   allowInPrivateRoom: (roomId: PrivateRoomId, username: string) =>
     call<{ username: string }>("/api/rooms/private/allow", post({ roomId, username })),
-  roomToken: () => call<{ token: string; room: MyRoom }>("/api/room/token", { method: "POST" }),
-  roomLeave: () => call<object>("/api/room/leave", { method: "POST" }),
+  roomToken: () => call<{ token: string; room: MyRoom; visit?: number }>("/api/room/token", { method: "POST" }),
+  roomLeave: (visit?: number) =>
+    call<object>("/api/room/leave", {
+      method: "POST",
+      body: JSON.stringify(visit === undefined ? {} : { visit }),
+      keepalive: true,
+    }),
   // Dashboard (D92).
   orders: () => call<{ orders: OrderView[] }>("/api/orders"),
-  profile: () => call<{ allergies: Allergen[] | null }>("/api/profile"),
+  profile: () => call<{ allergies: Allergen[] | null; address: DeliveryAddress | null }>("/api/profile"),
   saveAllergies: (allergies: Allergen[]) => call<{ allergies: Allergen[] }>("/api/profile", post({ allergies })),
+  suggestHub: (city: CityId, postalCode: string) =>
+    call<{ city: CityId; postalCode: string; lookupKey: string; closestHubCode: string; hubs: HubOption[] }>(
+      "/api/profile/suggest-hub",
+      post({ city, postalCode }),
+    ),
+  saveAddress: (input: { city: CityId; street: string; postalCode: string; hubCode?: string }) =>
+    call<{ address: DeliveryAddress; hubs: HubOption[]; leftRoomName: string | null }>("/api/profile/address", post(input)),
 };

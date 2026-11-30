@@ -32,6 +32,7 @@ esac
 case "/$rel" in
   /worker-configuration.d.ts) block "generated file: change wrangler.jsonc, then run pnpm run types." ;;
   */routeTree.gen.ts) block "generated file: the router plugin rewrites it on the next vite build." ;;
+  /src/shared/area-table.ts) block "generated file: run scripts/geo/build-area-table.py" ;;
 esac
 case "$(basename "$rel")" in
   .env.example) ;;

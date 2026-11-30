@@ -5,13 +5,13 @@
 // Then the shared room log: A talks at the block party (fake microphone), and B, loading the room, sees
 // A's line from the server. Last, the one-tab rule: A opens a second tab and the first one stops.
 // Both usernames must not have placed an order in a room this hour (orders are final; the place is held).
-// Usage: SITE_PASSWORD=... [ROOM="Toronto West"] node scripts/e2e/checkout.mjs <userA> <userB> <voice.wav>
+// Usage: SITE_PASSWORD=... [ROOM="Downtown Toronto (M5V)"] node scripts/e2e/checkout.mjs <userA> <userB> <voice.wav>
 import { goToStore, launchChrome, logger, openStore } from "./chrome-session.mjs";
 
 const [userA, userB, wav] = process.argv.slice(2);
-const ROOM = process.env.ROOM ?? "Toronto West";
+const ROOM = process.env.ROOM ?? "Downtown Toronto (M5V)";
 if (!userA || !userB || !wav || !process.env.SITE_PASSWORD) {
-  console.error('Usage: SITE_PASSWORD=... [ROOM="Toronto West"] node scripts/e2e/checkout.mjs <userA> <userB> <voice.wav>');
+  console.error('Usage: SITE_PASSWORD=... [ROOM="Downtown Toronto (M5V)"] node scripts/e2e/checkout.mjs <userA> <userB> <voice.wav>');
   process.exit(2);
 }
 const log = logger();
@@ -46,7 +46,7 @@ async function shopper(user) {
 async function checkoutWithRoom(page, who) {
   await page.getByRole("button", { name: "Go to checkout" }).click();
   await page.getByRole("heading", { name: "Checkout" }).waitFor();
-  const share = page.getByLabel(new RegExp(`Share the delivery with your ${ROOM} neighbors`));
+  const share = page.getByLabel(new RegExp(`Share the delivery with your ${ROOM.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} neighbors`));
   await share.waitFor({ timeout: 10_000 });
   check(`${who}: the room's shared delivery is offered and chosen first`, await share.isChecked());
   return share;
@@ -56,7 +56,7 @@ try {
   const a = await shopper(userA);
   const shareA = await checkoutWithRoom(a, "A");
   check("A: focus moves to the Checkout heading", (await a.evaluate(() => document.activeElement?.textContent)) === "Checkout");
-  check("A: first order pays the whole fee: ($2.99 + $10.00) + 13% HST = $14.68", (await shareA.locator("xpath=..").innerText()).includes("$10.00") && (await a.locator(".checkout-side .totals").innerText()).includes("$14.68"));
+  check("A: first order pays the whole fee: ($2.99 + $10.00) + Tax (13%) = $14.68", (await shareA.locator("xpath=..").innerText()).includes("$10.00") && (await a.locator(".checkout-side .totals").innerText()).includes("$14.68"));
   await a.getByRole("button", { name: /^Place my order/ }).click();
   const placedA = a.getByRole("heading", { name: /Order VM-\w+ is placed/ });
   await placedA.waitFor({ timeout: 15_000 });
@@ -68,7 +68,7 @@ try {
   const shareB = await checkoutWithRoom(b, "B");
   check("B: second order's share is $5.00", (await shareB.locator("xpath=..").innerText()).includes("$5.00"));
   await b.getByLabel("Demo card ending 4242 (no real payment)").check();
-  check("B: total is ($2.99 + $5.00) + 13% HST = $9.03", (await b.locator(".checkout-side .totals").innerText()).includes("$9.03"));
+  check("B: total is ($2.99 + $5.00) + Tax (13%) = $9.03", (await b.locator(".checkout-side .totals").innerText()).includes("$9.03"));
   await b.getByRole("button", { name: /^Place my order/ }).click();
   await b.getByRole("heading", { name: /is placed/ }).waitFor({ timeout: 15_000 });
 
@@ -78,7 +78,7 @@ try {
   const members = a.locator("ul.members");
   await a.waitForFunction((u) => document.querySelector("ul.members")?.textContent?.includes(`${u}: checked out`), userB, { timeout: 10_000 });
   check("A: Block party tab lists B's order with its items", (await members.innerText()).includes(`${userB}: checked out: 1 × Roma Tomatoes`));
-  check("A: Block party tab shows the room clock", /Toronto \w+: \d+ minutes? left, ends at/.test(await a.locator(".room-head").innerText()));
+  check("A: Block party tab shows the room clock", /.+: \d+ minutes? left, ends at/.test(await a.locator(".room-head").innerText()));
 
   // Shared room log: A talks at the block party (the fake microphone plays the WAV); B loads it from the server.
   const blue = a.getByRole("button", { name: "Talk at the block party" });

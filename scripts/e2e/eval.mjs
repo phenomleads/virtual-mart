@@ -12,6 +12,13 @@ const login = await fetch(`${BASE}/api/login`, { method: "POST", headers: { "con
 const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
 if (!login.ok || !cookie) throw new Error(`login failed: ${login.status} ${await login.text()}`);
 
+const addrInit = await fetch(`${BASE}/api/profile/address`, {
+  method: "POST",
+  headers: { cookie, "content-type": "application/json" },
+  body: JSON.stringify({ city: "toronto", street: "123 Queen St W, Apt 4B", postalCode: "M5H 2M9", hubCode: "M5V" }),
+});
+if (!addrInit.ok) throw new Error(`address save failed: ${addrInit.status} ${await addrInit.text()}`);
+
 const ws = new WebSocket(`${BASE.replace(/^http/, "ws")}/agents/shopper-agent/${user}`, { headers: { cookie } });
 let state = null; // last vm_state
 let waiter = null;

@@ -10,6 +10,10 @@ body {
   margin: 0;
 }
 
+a {
+  color: var(--accent);
+}
+
 main {
   max-width: 64rem;
   margin: 0 auto;
