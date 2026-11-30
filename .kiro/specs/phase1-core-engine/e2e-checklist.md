@@ -1,6 +1,6 @@
 # Phase 1 end-to-end checklist (user tests, task 11.3 and 9.5)
 
-Live site: https://virtual-mart.phenomleads.workers.dev. Desktop Chrome. Write down the Toronto time of each block so the cost analytics can be read afterwards. Mark each line PASS or FAIL with a note.
+Live site: https://virtual-mart.phenomleads.com (was virtual-mart.phenomleads.workers.dev until 2026-11-23). Desktop Chrome. Write down the Toronto time of each block so the cost analytics can be read afterwards. Mark each line PASS or FAIL with a note.
 
 Usernames: use 2 new names for the two laptops (for example `laptopone1`, `laptoptwo2`). The store allows 10 names in total and several are already used by tests, so do the "store full" test last (D).
 

@@ -8,7 +8,7 @@
   <path d="M88 38 A11 11 0 1 1 78 46" fill="none" stroke="#ffffff" stroke-width="3"/>
   <polygon points="75,38 84,38 78,46" fill="#ffffff"/>
   <rect x="122" y="32" width="470" height="34" rx="17" fill="#ffffff" stroke="#6b6b6b" stroke-width="2"/>
-  <text x="148" y="54" font-family="system-ui,sans-serif" font-size="15" fill="#1a1a1a">virtual-mart.phenomleads.workers.dev/setup</text>
+  <text x="148" y="54" font-family="system-ui,sans-serif" font-size="15" fill="#1a1a1a">virtual-mart.phenomleads.com/setup</text>
   <circle cx="88" cy="116" r="14" fill="#0050b3"/>
   <text x="88" y="121" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#ffffff">1</text>
   <path d="M88 98 L88 74" stroke="#0050b3" stroke-width="3"/>

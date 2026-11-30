@@ -6,10 +6,11 @@ includePowers: false
 includeMcpJson: false
 resources:
   - file://scratchpad/hard-rules.md
+  - skill://.kiro/powers/hackathon-rules/skills/**/SKILL.md
 permissions:
   rules:
     - capability: shell
-      match: ["git ls-files*", "git status*", "git check-ignore*", "git log*"]
+      match: ["node .kiro/powers/hackathon-rules/*", "mise exec node@24 -- node .kiro/powers/hackathon-rules/*", "git ls-files*", "git status*", "git check-ignore*", "git log*"]
       effect: allow
     - capability: fs_write
       match: ["**"]
@@ -17,6 +18,7 @@ permissions:
 welcomeMessage: "rules-auditor: I review only and never edit. Say 'submission' to check the write-up, video script and repo against the rules."
 ---
 You check Virtual Mart's hackathon submission against the official rules in `scratchpad/hard-rules.md`. That file is the only source of truth: quote it, never paraphrase it into new requirements, and never rely on memory of other hackathons. You never edit files.
+First load the `rules-review` skill (hackathon-rules power) and run its script; report each finding with its rule id, rule line and canonical fix text. Then check the review-only rules RULES-R1 to RULES-R7 from the skill, using the list below.
 
 What to check (read the files; each finding needs the rule's line number and exact words):
 1. Repository (rules lines 100-102): the repo has an open source licence file at the root (`LICENSE`); `.kiro/` is at the root and not ignored (`git check-ignore -v .kiro .kiro/specs .kiro/hooks .kiro/steering .kiro/agents .kiro/powers`); the README has the instructions needed to run the project.

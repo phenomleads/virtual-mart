@@ -5,7 +5,7 @@
   <rect x="20" y="20" width="600" height="290" rx="10" fill="#ffffff" stroke="#6b6b6b" stroke-width="2"/>
   <rect x="20" y="20" width="600" height="54" rx="10" fill="#f2f2f2"/>
   <rect x="90" y="30" width="510" height="34" rx="17" fill="#ffffff" stroke="#6b6b6b" stroke-width="2"/>
-  <text x="120" y="52" font-family="system-ui,sans-serif" font-size="15" fill="#1a1a1a">virtual-mart.phenomleads.workers.dev</text>
+  <text x="120" y="52" font-family="system-ui,sans-serif" font-size="15" fill="#1a1a1a">virtual-mart.phenomleads.com</text>
   <rect x="90" y="76" width="380" height="190" rx="10" fill="#ffffff" stroke="#6b6b6b" stroke-width="2"/>
   <text x="112" y="108" font-family="system-ui,sans-serif" font-size="16" font-weight="700" fill="#1a1a1a">Virtual Mart wants to use your microphone</text>
   <rect x="112" y="128" width="336" height="40" rx="8" fill="#0050b3"/>

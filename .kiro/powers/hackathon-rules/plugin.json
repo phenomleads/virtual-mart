@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "hackathon-rules",
+  "version": "1.0.0",
+  "description": "Checks a hackathon submission against the quoted official rules: open source licence, the /.kiro directory, README, and the write-up's coverage of each Kiro feature question, plus review-only rules for the video and bonus prizes",
+  "author": {
+    "name": "phenomleads",
+    "url": "https://github.com/phenomleads/virtual-mart"
+  },
+  "keywords": ["hackathon rules", "submission", "devpost", "kiroween", "licence", "write-up", "video script"],
+  "license": "MIT",
+  "homepage": "https://github.com/phenomleads/virtual-mart/tree/main/.kiro/powers/hackathon-rules",
+  "repository": "https://github.com/phenomleads/virtual-mart"
+}

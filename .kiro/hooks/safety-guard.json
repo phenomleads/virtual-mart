@@ -8,9 +8,9 @@
       "matcher": "shell",
       "action": {
         "type": "command",
-        "command": "bash .kiro/hooks/scripts/safety-guard.sh",
-        "timeout": 10
+        "command": "bash .kiro/hooks/scripts/safety-guard.sh"
       },
+      "timeout": 10,
       "enabled": true
     }
   ]

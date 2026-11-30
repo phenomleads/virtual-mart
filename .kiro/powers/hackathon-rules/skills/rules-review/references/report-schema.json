@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RulesReviewReport",
+  "description": "JSON report printed by rules-review/scripts/check.mjs.",
+  "type": "object",
+  "required": ["metadata", "violations"],
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "required": ["root", "rulesFile", "writeUp", "timestamp", "errorCount", "warningCount"],
+      "properties": {
+        "root": { "type": "string" },
+        "rulesFile": { "type": "string" },
+        "writeUp": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "errorCount": { "type": "integer", "minimum": 0 },
+        "warningCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "violations": { "type": "array", "items": { "$ref": "#/definitions/Violation" } }
+  },
+  "definitions": {
+    "Violation": {
+      "type": "object",
+      "required": ["rule", "severity", "ruleLine", "quote", "issue", "fix"],
+      "properties": {
+        "rule": { "type": "string", "enum": ["RULES-1", "RULES-2", "RULES-3", "RULES-4", "RULES-5"] },
+        "severity": { "type": "string", "enum": ["error", "warning"] },
+        "ruleLine": { "type": "integer", "minimum": 1, "description": "Line in scratchpad/hard-rules.md." },
+        "quote": { "type": "string", "description": "Exact words of that rule line, at most 200 characters." },
+        "issue": { "type": "string" },
+        "fix": { "type": "string" }
+      }
+    }
+  }
+}

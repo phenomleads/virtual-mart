@@ -8,9 +8,9 @@
       "matcher": "^(fs_write|fs_append|str_replace|delete_file|smart_relocate)$",
       "action": {
         "type": "command",
-        "command": "bash .kiro/hooks/scripts/write-guard.sh",
-        "timeout": 10
+        "command": "bash .kiro/hooks/scripts/write-guard.sh"
       },
+      "timeout": 10,
       "enabled": true
     }
   ]

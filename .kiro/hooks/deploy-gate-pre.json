@@ -8,9 +8,9 @@
       "matcher": "shell",
       "action": {
         "type": "command",
-        "command": "bash .kiro/hooks/scripts/deploy-gate.sh pre",
-        "timeout": 180
+        "command": "bash .kiro/hooks/scripts/deploy-gate.sh pre"
       },
+      "timeout": 180,
       "enabled": true
     }
   ]

@@ -12,7 +12,7 @@ mcpServers:
   # server off and quit and reopen Chrome before their VoiceOver test.
   devtools:
     command: npx
-    args: ["-y", "chrome-devtools-mcp@1.12.0", "--headless", "--userDataDir=/Users/allen/Coding/virtual-mart/.spike-out/devtools-profile", "--allow-unrestricted-paths", "--usageStatistics=false", "--performanceCrux=false", "--chromeArg=--use-fake-ui-for-media-stream", "--chromeArg=--use-fake-device-for-media-stream", "--chromeArg=--autoplay-policy=no-user-gesture-required", "--chromeArg=--use-file-for-fake-audio-capture=/Users/allen/Coding/virtual-mart/.spikes/_power-fixtures/hello.wav"]
+    args: ["-y", "chrome-devtools-mcp@1.12.0", "--headless", "--userDataDir=.spike-out/devtools-profile", "--allow-unrestricted-paths", "--usageStatistics=false", "--performanceCrux=false", "--chromeArg=--use-fake-ui-for-media-stream", "--chromeArg=--use-fake-device-for-media-stream", "--chromeArg=--autoplay-policy=no-user-gesture-required"]
   # Playwright MCP (backup, task 8.7): its Chrome records the fake microphone, so it can pass setup when the
   # DevTools Chrome cannot (evidence 2026-11-07: DevTools Chrome recorded silence).
   browser:
@@ -45,7 +45,7 @@ You review accessibility for Virtual Mart, a voice-first grocery store for blind
 
 ## live
 
-Use the `devtools` tools on https://virtual-mart.phenomleads.workers.dev. Ask the user for the site password and a test username; never guess them. Never sign out other shoppers, enter rooms other than the one you are told, place orders, or change allergies unless told.
+Use the `devtools` tools on https://virtual-mart.phenomleads.com. Ask the user for the site password and a test username; never guess them. Never sign out other shoppers, enter rooms other than the one you are told, place orders, or change allergies unless told.
 1. Move with keys only (Tab, Shift+Tab, Enter, Space, arrow keys), as a keyboard user would. Pages: login, dashboard, store (all products, a search, page 2, Coupons, Block party tab), checkout.
 2. On each page read the accessibility tree: one h1 with focus on arrival; every control has a name a senior understands; tabs, toggle buttons and the current page are announced; nothing positive in tabindex.
 3. Cut-off text: on each page run a script that lists elements whose content is larger than their box without a way to scroll (scrollHeight > clientHeight + 1 and overflow hidden, or text clipped by the Stage), with their text. Any such element is a failure.

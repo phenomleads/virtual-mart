@@ -6,8 +6,8 @@ src/server/      Worker: index.ts (Hono app, exports), shopper-agent.ts, registr
 src/client/      React app: main.tsx, routes/ (TanStack file routes), styles/tokens.css (only file with colours)
 test/worker/     integration tests that run inside the Workers runtime
 migrations/      D1 SQL migrations
-.kiro/powers/    our own powers (cost-guard, vm-voice-a11y); scripts run by `pnpm run verify`
-.kiro/agents/    custom agents (a11y-reviewer, cost-auditor), read-only reviewers
+.kiro/powers/    our own powers (cost-guard, vm-voice-a11y run by `pnpm run verify`; hackathon-rules run before submission)
+.kiro/agents/    custom agents (a11y-reviewer, cost-auditor, rules-auditor), read-only reviewers, each loading its power's skill
 .kiro/hooks/     shell-only hooks (no credits); scripts in hooks/scripts/
 ```
 

@@ -1,6 +1,6 @@
 # Phase 2 end-to-end checklist (user tests, task 8.3)
 
-Live site: https://virtual-mart.phenomleads.workers.dev. Desktop Chrome. Reload any tab opened before today. Note the Toronto time of each block so costs can be read afterwards. Mark each line PASS or FAIL with a note.
+Live site: https://virtual-mart.phenomleads.com (was virtual-mart.phenomleads.workers.dev until 2026-11-23). Desktop Chrome. Reload any tab opened before today. Note the Toronto time of each block so costs can be read afterwards. Mark each line PASS or FAIL with a note.
 
 Before a VoiceOver test on the Mac: the Chrome DevTools MCP server must be off in Kiro, and Chrome quit (Cmd+Q) and reopened (PRD01 D68).
 

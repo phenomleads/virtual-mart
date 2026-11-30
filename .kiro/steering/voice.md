@@ -1,6 +1,6 @@
 ---
 inclusion: fileMatch
-fileMatchPattern: ["src/server/shopper-agent*.ts", "src/server/turn*.ts", "src/server/tools*.ts", "src/shared/speech*.ts", "src/shared/cart*.ts", "src/client/**/push-to-talk*.ts"]
+fileMatchPattern: ["src/server/shopper-agent*.ts", "src/server/assistant/**/*.ts", "src/shared/conversation*.ts", "src/shared/speech*.ts", "src/shared/cart*.ts", "src/client/**/push-to-talk*.ts"]
 ---
 
 # Voice pipeline rules (loaded for store assistant code)

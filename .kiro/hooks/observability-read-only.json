@@ -8,9 +8,9 @@
       "matcher": "^mcp_(observability|cloudflare[-_]api)_execute$",
       "action": {
         "type": "command",
-        "command": "bash .kiro/hooks/scripts/observability-read-only.sh",
-        "timeout": 10
+        "command": "bash .kiro/hooks/scripts/observability-read-only.sh"
       },
+      "timeout": 10,
       "enabled": true
     }
   ]
