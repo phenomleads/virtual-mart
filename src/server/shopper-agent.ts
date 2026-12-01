@@ -47,6 +47,7 @@ export const HOUR_CHECK_S = 61 * 60;
 const RELEASE_GRACE_MS = 1500; // after F release, wait this long for the last words from speech-to-text
 const AFTER_LAST_PART_MS = 300; // after a final transcript arrives post-release, flush this soon
 const HOUR_MS = 60 * 60 * 1000;
+const ORDER_FAILED_REFUSAL = "Your order could not be placed. Nothing was charged and your cart is unchanged. Please try again in a minute.";
 const APOLOGY = "Sorry, I'm having trouble right now. Your cart is unchanged. Please hold F and try again in a moment.";
 const IDLE_MESSAGE = "You were away for 30 minutes, so Virtual Mart paused. Press any key to come back.";
 const HOUR_MESSAGE = "You've been in the store for an hour, so Virtual Mart paused. Press any key to keep shopping.";
@@ -113,7 +114,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   override async onStart(): Promise<void> {
     // Requirement 1.8: after 30 days without a visit, cart, allergies and conversation go together.
     if (this.state.lastSeenAt > 0 && Date.now() - this.state.lastSeenAt > RETENTION_MS) {
-      void this.sql`DELETE FROM cf_voice_messages`; // the voice mixin's conversation table
+      this.#clearVoiceMessages();
       this.setState(EMPTY);
     } else if (Object.keys(EMPTY).some((k) => !(k in this.state))) {
       this.setState({ ...EMPTY, ...this.state }); // state saved before a field was added
@@ -703,9 +704,10 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     const totals = orderTotals(this.state.cart, catalog, fee);
     const order: Order = { id, placedAt: now, lines, ...totals, delivery, deliveryFeeCents: fee, payment, address: savedAddress };
     const kept = [order, ...(this.state.orders ?? [])].filter((o) => now - o.placedAt < ORDER_RETENTION_MS).slice(0, MAX_ORDERS_KEPT);
-    // Clear store assistant chat history once the order is placed so the next shopping trip starts fresh.
-    void this.sql`DELETE FROM cf_voice_messages`;
+    // Save the order first, right after the room recorded it, so nothing that can fail sits between the two.
     this.setState({ ...this.state, cart: [], pending: null, recentProductIds: [], conversation: [], orders: kept, lastActiveAt: now });
+    // Then clear the store assistant chat history so the next shopping trip starts fresh.
+    this.#clearVoiceMessages();
     this.#broadcast(this.#stateMessage());
     const paid = payment === "on_delivery" ? "paid when it arrives" : "paid with the demo card";
     const how =
@@ -717,8 +719,26 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     return { ok: true, view, spoken, notice };
   }
 
+  /**
+   * Empties the voice mixin's conversation table. The mixin creates that table only on the shopper's first
+   * spoken or typed turn, so a shopper who never talked has none: deleting from it would throw "no such table".
+   */
+  #clearVoiceMessages(): void {
+    try {
+      const exists = this.sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'cf_voice_messages'`;
+      if (exists.length > 0) void this.sql`DELETE FROM cf_voice_messages`;
+    } catch (err) {
+      // Clearing old chat is housekeeping; it must never stop an order or a reset that is already saved.
+      console.error(JSON.stringify({ event: "voice_messages_clear_failed", cause: String(err) }));
+    }
+  }
+
   async #checkout(connection: Connection, request: DeliveryRequest, payment: Payment): Promise<void> {
-    const placed = await this.#placeOrder(request, payment);
+    const placed = await this.#placeOrder(request, payment).catch((err: unknown) => {
+      // The page waits on "Placing your order..." until it gets vm_order or vm_refused, so always answer.
+      console.error(JSON.stringify({ event: "order_failed", cause: String(err) }));
+      return { ok: false as const, message: ORDER_FAILED_REFUSAL };
+    });
     if (!placed.ok) {
       this.#send(connection, { type: "vm_refused", reason: "order_refused", message: placed.message });
       return;

@@ -123,6 +123,43 @@ describe("ShopperAgent chat history persistence and cart status announcements", 
     third.ws.close();
   });
 
+  it("places an order for a shopper who never talked to the store assistant (no voice table yet)", async () => {
+    // Bug 2026-11-30: placing an order deleted from cf_voice_messages, which the voice mixin creates only on the
+    // first turn, so a new shopper who only clicked got no reply and the page stayed on "Placing your order...".
+    const username = "neverspoke1";
+    const cookie = await signInCookie(username);
+    const profRes = await exports.default.fetch("https://example.com/api/profile", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ allergies: [] }),
+    });
+    expect(profRes.status).toBe(200);
+    const addrRes = await exports.default.fetch("https://example.com/api/profile/address", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ city: "toronto", street: "1 Front St W", postalCode: "M5H" }),
+    });
+    expect(addrRes.status).toBe(200);
+
+    const { ws } = await openAgentSocket(username, cookie);
+    const added = waitForMessage(ws, (m) => m.type === "vm_status");
+    ws.send(JSON.stringify({ type: "cart_set", productId: "tomato-roma", quantity: 1 }));
+    await added;
+
+    const ordered = waitForMessage(ws, (m) => m.type === "vm_order" || m.type === "vm_refused");
+    ws.send(JSON.stringify({ type: "place_order", delivery: { kind: "alone" }, payment: "on_delivery" }));
+    const reply = await ordered;
+    expect(reply.type).toBe("vm_order");
+    ws.close();
+
+    const ordersRes = await exports.default.fetch("https://example.com/api/orders", { headers: { cookie } });
+    expect(ordersRes.status).toBe(200);
+    const orders = (await ordersRes.json()) as { orders: { id: string; delivery: { kind: string } }[] };
+    expect(orders.orders).toHaveLength(1);
+    expect(orders.orders[0]?.id).toBe((reply.order as { id: string }).id);
+    expect(orders.orders[0]?.delivery.kind).toBe("alone");
+  });
+
   it("announces explicit Added and Removed actions on cart_set changes", async () => {
     const username = "cartannounce1";
     const cookie = await signInCookie(username);

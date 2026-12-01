@@ -11,7 +11,10 @@ describe("catalog in D1 (Requirement 9.1, Phase 3 Requirement 11)", () => {
     for (const p of products) for (const a of p.allergens) expect(ALLERGENS).toContain(a);
     for (const p of products) expect(p.shortName && p.category && p.sizeText && p.image).toBeTruthy();
     expect(products.filter((p) => p.couponCents > 0)).toHaveLength(12);
-    const expired = await loadProducts(env.DB, "2027-04-01");
+    // Migration 0007: every coupon ends in April 2027, so all 12 are still active on April 1 and none in May.
+    const april = await loadProducts(env.DB, "2027-04-01");
+    expect(april.filter((p) => p.couponCents > 0)).toHaveLength(12);
+    const expired = await loadProducts(env.DB, "2027-05-01");
     expect(expired.filter((p) => p.couponCents > 0)).toHaveLength(0);
     for (const p of products) expect(Number.isInteger(p.priceCents) && p.priceCents > 0).toBe(true);
   });

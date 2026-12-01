@@ -71,7 +71,7 @@ try {
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await page.getByRole("heading", { name: /Results for "tomatoes"/ }).waitFor();
   check("typed search finds 2 tomatoes", (await page.locator(".card").count()) === 2);
-  check("Roma card shows its coupon and end date", (await page.locator(".card", { hasText: "Roma Tomatoes" }).innerText()).includes("ends January 31, 2027"));
+  check("Roma card shows its coupon and end date", (await page.locator(".card", { hasText: "Roma Tomatoes" }).innerText()).includes("ends April 15, 2027"));
 
   await page.getByRole("button", { name: /^Add (to cart|1 more).*: Roma Tomatoes$/ }).click();
   await cartLines.filter({ hasText: "Roma Tomatoes" }).waitFor({ timeout: 10_000 });

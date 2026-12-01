@@ -22,6 +22,9 @@ import { api, type PrivateRoomField } from "../api";
 import { Announcer } from "../status/announcer";
 
 const MINUTE_MS = 60_000;
+/** Read by the screen reader once when the Dashboard opens (user, 2026-11-30). */
+export const DASHBOARD_GREETING =
+  "Welcome to your dashboard. Please update your delivery address and choose a room, so you can share the delivery fee with neighbors, before you go shopping in the store.";
 /** Timer-started reloads of the rooms since the last visit or click (each reload may start one more hour of timers). */
 const MAX_AUTO_RELOADS = 4;
 
@@ -281,6 +284,9 @@ export class DashboardModel {
       address: savedAddr,
     });
     if (!orders.ok) this.#problem(orders.message);
+    // Greeting once per visit, after the page has loaded (so the live region exists and the h1 was read first).
+    // Screen reader only, through the StatusAnnouncer; the Dashboard never speaks with browser speech (A8).
+    else this.announcer.say(DASHBOARD_GREETING);
     // Preload hub distances for both sample/saved codes silently so the Step 3 dropdown shows distances immediately.
     const torontoPostal = savedAddr?.city === "toronto" ? savedAddr.postalCode : SAMPLE_DELIVERY_ADDRESSES.toronto.postalCode;
     const sfPostal = savedAddr?.city === "san-francisco" ? savedAddr.postalCode : SAMPLE_DELIVERY_ADDRESSES["san-francisco"].postalCode;
