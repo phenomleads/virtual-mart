@@ -1,81 +1,105 @@
 
 # Motivation: 30 seconds
-In world where online shopping has been growing, certain groups of people still prefer to shop in person. they feel left out and being taken care.
-[show line chart animation image]
-I did a little research about cases in Toronto and it gets worse.
-[insert newspaper articles with titles only]
-- stat1: seniors
-- blind people
-- issues with online store experience. 
-- lawsuits
-- bad roads, snowstorms, injury risk, carrying large bags
+Although online grocery shopping has been growing, there are a few people that still feel left behind.
 
-<connect stuff above to each below>
-So why do people still shop in person. It isn't always by choice—online stores just leave them out. But three of them stand out:
-- social interaction
-- delivery fees
-- store assistant for direct help, dietary issues, coupons
+[iages of seiors]
 
+Not only are these groups vulnerable to injuries traveling to the store. but these can also result in lawsuits for the stores theselves.
 
-what if there was a way to combine best tech elements to make online stores and everybody feels that they've been take care of.
+[show one image of disability shopping grocery lawsuit.]
 
-# Solution 30 seconds
+So I chose to build a Frankenstein solution—blending the best parts of a physical store: 
+which is a helpful store assistant, some social interaction, and lower delivery fees.
+Then combined those with an online store experience
 
-So to fix this, we stripped online grocery shopping all the way down to its core elements.
-[Frankenstein image where you bring pieces together]
-From a physical store, you want a helpful store assistant, real social interaction, and a way around steep delivery fees. From an online store, you really just need search, a cart, and home delivery.
-col1: physical store
-- store assitant
-- social aspect
-- lower delivery fees
+[each body part actually shows tech like webrtc, ai and picture of your UI]!!
+[ includes a search, cart, and delivery system]
+[isert gifs or images of chat room, store assitant, etc. let there be continuity]
+[Frankentweisn image]
 
-[use two column layout]
-- search
-- cart
-- 
+# Demo 60 seconds
+Title: Virtual mart
+To narrow the scope of project I've added a few constraints
 
-So we built a Frankenstein solution—blending the best parts of both worlds into one place.
+- Chrome browsers only
+- Toronto, San francisco as only supported locations 
+- Shared WebRTC room for voice chat and delivery limited to 5 per room
+- Rooms are limited to area codes
 
-[Insert animation of store and removing core elements]
+OSS datasets: 
+Health Canada Canadian Nutrient File 2015
+Statistics Canada 2021 Census 
+US Census 2024
 
-# Demo 30 seconds
-First user is asked to set up a 7+ character username with the shared site password (provided to judges in the Devpost testing credentials field).
-Next, new users complete the quick 2-step mic & speaker check so voice works smoothly.
-We land on the Dashboard:
-- Delivery is available in **Toronto (Ontario)** and **San Francisco (California)**.
-- To make testing instant for judges, a sample street address and postal/ZIP code are already pre-filled (`123 Queen St W, Apt 4B` / `M5H 2M9` for Toronto, accepting both 3- and 6-character Canadian postal codes; `450 Hayes St, Apt 2A` / `94102` for San Francisco) — judges can click **Save delivery address** right away or hit Backspace to type another Toronto postal code or SF ZIP code.
-- Based on the entered postal/ZIP code, Virtual Mart suggests the closest supported neighborhood hub (kept strictly aligned with your Block Party room; street addresses stay private and are never shown to neighbors).
-- Once the address is confirmed, the **Public rooms** and **Private rooms** tabs unlock:
-  - **Public rooms tab:** Rearranges all city hubs closest-first with your saved hub pinned as Card #1 for 1-click entry (with a 10 km radius overlap guard to consolidate delivery and split the $10.00 fee across checked-out neighbors).
-  - **Private rooms tab:** Shows only private rooms you created or were invited to, plus a **`+ Create private room`** card to invite up to 4 friends by username.
-- Hold **J** key in the store to activate the live Block Party voice room to socialize with neighbors.
-- Hold **F** key in the store to talk to the private Store Assistant (tied directly to product search, CNF nutrition, allergy checks, and yes/no cart confirmation).
+Demo
+Keeping those in mind
+- The user first sets up a 7+ character username. The fixed site password provided to the judges separately.
+- Next we perform a quick mic & sound check.
+
+Land Dashboard - Left, Middle, Right:
+After you update addess, your zip code is used to show nearby rooms to join.
+- Public Rooms offer users such as seniors in same neighborhood to split and save on delivery fees while also helping the socialize. within 1hr tie
+- Delivery fee split is doen at end of the hour based on orders placed in roo.
+- Then make sure to click go to store on top left.
 
 
-# Kiro 60 seconds
-OSS datasets: Health Canada , California & Ontario census
+Store
+- 3 col layout
+- Hold to F (2-3 sec) when respondig to AI and then release it when you're done. Order by askign questionns, search udpates autoamtically to show latest products.
+- Hold J key (2-3 sec) in the store to activate the live Block Party voice room to socialize with neighbors. Release J key when you don't want to listen or talk in chat roo anyore
 
-helped narrow scope of project
+Checkout process. 
+- You will be charged only at end of hour and fees split betwween orders placed in the roo -> saving delivery fees
+- Finally view previous orders in your dashboard.
 
-Analyze requirements: catched edge cases annd show list of mini features added as a result.
+# Kiro 60 seconds. Rule of 3 everywhere
+Kiro: from problem to a live app
+
+Scoping this large project was daunting at first, but kiros features made it easy.
 
 Specs & steering: 
-- began mapping out how to even begin, after back forth we settled on 2D.
-- generated tasks, requirements, design. Specifically bring up analyze reuqiremetns feature which pointed out flaws in our UI UX design and logic. how to structure store assitant and not complicate F J keys. break down into 3 phases. tackling most important features for MVP first.
-incosnsitencies between pressign keys, voice over. how to reduce scope but keep it usable. intnernet disconnect, auto resume. 
-Powers & MCP: to make sure all elements were accessible friendly and followed all rules with comeptition, powers were helpful.
-cost 
- For more info check evidence logs in .kiro folder
+[We mapped out each phase of project using specs mode]
+- [show in video] priortiized designing ai chat assistant & webrtc chat room first, followed by wiring ui components, dashboard and finally fixing gaps in our UI.
+- What stood out was the analyze reuqiremetns feature which flushed out flaws in our UI UX design and logic.
 
+[A slow reply gets a clear answer, never silence.
+8 neighbors clicking Enter at the same moment for a 5-person room: exactly 5 get in.
+An allergy change made during a reply is never overwritten.
+When the server and browser time limits end a call at the same instant, the shopper still gets a clear message.
+A shopper's cart, allergies and chat restore together, never half.
+Errors are shown in plain words with a next step.]
+
+Hooks & Property tests:
+we the used  property tets hooks for liting typeschecks before deplyingn lvie build
+[Priarily used hooks for linting, code checks before deploying code to cloud]
+- edge cases: ai store assistant never offers product price that isnt in catalog. allergen warnings, F & J not double firing
+The store assistant never offers a product or price that isn't in the catalog.
+Every matching allergen is named in the warning.
+F and J are never active at the same time.
+The cart changes only after "yes".
+Neighbors' delivery shares add up to the cent.
+- caught 7 bugs
+- deploy live gates to make sure all tests like lint were copleted and power agent checks were completed.
+
+MCP & Powers & agents
+[show image of actual UI in kiro with all these]
+[stood out was ..., MCP were used to automate lot of manual testing like ic, ai chat assistant .]
+MCP let Kiro test the live site in the background
+- Chrome DevTools MCP: keyboard walks, accessibility checks (Lighthouse 100 on login and setup), console errors, and measuring cut-off text
+- Playwright MCP: a fake microphone let it pass microphone Setup and walk the store and checkout.
+
+[cost auditor tools to make sure we didn't go overboard with spending on ai chat & voice fuctionalities]
+used to check for any stale websocket webrtc runign i backgriund annd cause billing issues.
+Observability MCP: after each deploy, it read how long servers stayed awake and how many voice minutes were used.
+- Cost auditor: found 5 leaks our scripts missed. The worst: a Block party call that connected after the tab was hidden stayed open and billed every minute. After the fixes:37 seconds awake in total during testing, and nothing awake afterward.
+
+[i used two others to analyze accessiblity and hackathon requirements]
+- Accessibility: the accessibility auditor found 13 problems on pages where an automated scan found none. The Talk panel couldn't be reached by keyboard, focus was lost after "Back to the store" and after removing a cart item, and the arrow keys between cart lines were missing.
+
+[hackathon rules auditor kept each iteration of project in check with rules]
+- Competition rules: the rules had requirements to recheck after every edit. Instead of going back and forth, we turned those checks into a power and an agent, so the AI rechecks them after each change. Its last run caught out-of-date numbers in this write-up.
+
+More detail: .kiro/evidence/ in the repo.
 
 # Copyright Trademark
-Include summary of Canva onyl video and images and how we are not violating any terms. No audio or music was used from Canva.
-
-Include sound effects and text to speech features was used. All withing Eleven Labs starter plan guidelines.
-
-# Music
-## search
-xylophone
-dramedy
-Comedy suspense background music loop with a mysterious and slightly dangerous vibe. Playful tension mixed with humor, not scary. Sneaky pizzicato strings, bouncy bass, muted brass hits, soft marimba or xylophone, and light percussion with subtle ticking. Feels like a funny but risky situation is unfolding. Cartoon-style timing with a spy or heist undertone. Medium tempo. Seamless looping structure with no strong intro or ending.
-Create a funny, playful, and light cartoon-style background music without drums or percussion. Use instruments like pizzicato strings, xylophone, clarinet, and flute to create a sneaky and comedic feeling. The melody should feel mischievous and curious, like Tom and Jerry scenes, with sudden pauses and quirky notes. Keep it fast-paced, humorous, and suitable for cat comedy videos. No beats, no rhythm section, only melodic funny orchestral
+All presentation graphics and slides in the demo video were created under an active paid Canva Pro commercial license—using no stock photos, no editorial photos, no Canva music, and no Canva sound effects, and containing zero third-party trademarks or brand logos. All video voiceover narration was recorded directly by me with no AI voice generation, and all in-app Store Assistant and Block Party audio is captured live from the running Virtual Mart application.

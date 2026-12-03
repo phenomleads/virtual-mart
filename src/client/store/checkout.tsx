@@ -31,7 +31,9 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
   const room = snap.myRoom;
   const canShare = room !== null && !room.room.checkedOut;
   const choice = canShare ? (delivery ?? "room") : "alone";
-  const fee = choice === "room" && room ? room.shareNowCents : DELIVERY_FEE_CENTS;
+  // A room delivery is tentative: shown at its most ($10.00) and split at the room's hour end among the
+  // orders placed in that hour, so this page needs no live updates (user, 2026-12-01).
+  const fee = DELIVERY_FEE_CENTS;
   const due = totalWithDelivery(cart?.totalCents ?? 0, fee);
   const request: DeliveryRequest = { kind: choice };
 
@@ -112,7 +114,7 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
               {room && canShare && (
                 <label className="choice">
                   <input type="radio" name="delivery" value="room" checked={choice === "room"} onChange={() => setDelivery("room")} />
-                  Share the delivery with your {room.room.name} neighbors: {formatDollars(room.shareNowCents)} now ({room.checkedOut + 1} order{room.checkedOut === 0 ? "" : "s"} sharing $10.00). Less if more neighbors check out; final at {cityTime(room.room.endsAt, room.room.area.city)}, when the room's orders go to the store.
+                  Share the delivery with your {room.room.name} neighbors: up to $10.00, tentative. The $10.00 is split among the orders placed in this room by {cityTime(room.room.endsAt, room.room.area.city)}; you are charged your final share then.
                 </label>
               )}
               <label className="choice">
@@ -148,18 +150,20 @@ export function CheckoutScreen({ snap, session }: { snap: StoreSnapshot; session
                   <span className="saved">−{formatDollars(cart?.savingsCents ?? 0)}</span>
                 </>
               )}
-              <span>Delivery{choice === "alone" ? "" : " (your share)"}</span>
+              <span>{choice === "room" ? "Delivery (tentative, up to)" : "Delivery"}</span>
               <span>{formatDollars(fee)}</span>
               <span>Tax ({TAX_PERCENT}%)</span>
               <span>{formatDollars(due.taxCents)}</span>
-              <span className="big">Total</span>
+              <span className="big">{choice === "room" ? "Tentative total" : "Total"}</span>
               <span className="big">{formatDollars(due.totalCents)}</span>
             </div>
             <p className="hearing">
-              {choice === "room" && room ? `Goes to the store with your neighbors' orders at ${cityTime(room.room.endsAt, room.room.area.city)}, then delivered ${DELIVERY_TIME_TEXT}. Orders are final once placed.` : `Delivered ${DELIVERY_TIME_TEXT}. Orders are final once placed.`}
+              {choice === "room" && room
+                ? `Your delivery share is final at ${cityTime(room.room.endsAt, room.room.area.city)}, when the room's orders go to the store; it may be lower if more neighbors place orders before then. You are charged the final price at that time. Then delivered ${DELIVERY_TIME_TEXT}. Orders are final once placed.`
+                : `Delivered ${DELIVERY_TIME_TEXT}. Orders are final once placed.`}
             </p>
             <button type="button" className="checkout-btn" disabled={snap.placing} onClick={() => session.placeOrder(request, payment)}>
-              {snap.placing ? "Placing your order..." : `Place my order: ${formatDollars(due.totalCents)}`}
+              {snap.placing ? "Placing your order..." : `Place my order: ${choice === "room" ? "up to " : ""}${formatDollars(due.totalCents)}`}
             </button>
           </div>
         </div>

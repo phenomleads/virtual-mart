@@ -27,6 +27,8 @@ export const DASHBOARD_GREETING =
   "Welcome to your dashboard. Please update your delivery address and choose a room, so you can share the delivery fee with neighbors, before you go shopping in the store.";
 /** Timer-started reloads of the rooms since the last visit or click (each reload may start one more hour of timers). */
 const MAX_AUTO_RELOADS = 4;
+/** Read the orders a few seconds after a room hour ends, so the server already counts it as final. */
+const ORDERS_FINAL_GRACE_MS = 5_000;
 
 export type DashboardSnapshot = {
   loaded: boolean;
@@ -95,8 +97,32 @@ export class DashboardModel {
     else {
       this.#autoReloads = 0;
       void this.loadRooms();
+      void this.loadOrders(); // a room hour may have ended while hidden: show final delivery shares
     }
   };
+
+  /**
+   * Room orders are tentative until their room's hour ends (the $10.00 is split among the orders placed in
+   * that hour). Reads the orders again, then sets one timer for the next tentative order's hour end.
+   */
+  async loadOrders(): Promise<void> {
+    const res = await api.orders();
+    if (!this.#open) return;
+    if (!res.ok) return this.#problem(res.message);
+    this.#update({ orders: res.orders });
+    this.#scheduleOrdersFinal(res.orders);
+  }
+
+  #scheduleOrdersFinal(orders: OrderView[]): void {
+    this.#timers.clear("orders-final");
+    if (document.hidden) return;
+    const now = Date.now();
+    const ends = orders.flatMap((o) => (!o.feeFinal && o.delivery.kind === "room" && o.delivery.endsAt > now ? [o.delivery.endsAt] : []));
+    if (!ends.length) return;
+    // cost-cap: one-shot at the next room hour end (at most ROOM_HOUR_MS away); a reload sets at most one more,
+    // only while a tentative order's hour is still ahead; cleared when hidden and in dispose()
+    this.#timers.once("orders-final", Math.min(Math.min(...ends) - now + ORDERS_FINAL_GRACE_MS, ROOM_HOUR_MS), () => void this.loadOrders());
+  }
   #onPageHide = (): void => this.dispose();
 
   /** Reloads started by a timer (room ended, room reopened) since the last visit or click; capped. */
@@ -283,6 +309,7 @@ export class DashboardModel {
       allergies: profile.ok ? profile.allergies : null,
       address: savedAddr,
     });
+    if (orders.ok) this.#scheduleOrdersFinal(orders.orders);
     if (!orders.ok) this.#problem(orders.message);
     // Greeting once per visit, after the page has loaded (so the live region exists and the h1 was read first).
     // Screen reader only, through the StatusAnnouncer; the Dashboard never speaks with browser speech (A8).

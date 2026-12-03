@@ -16,8 +16,8 @@ function deliveryText(order: OrderView): string {
     const orders = order.roomOrders ?? 1;
     const sharing = `${orders} order${orders === 1 ? "" : "s"} share${orders === 1 ? "" : "s"} the $10.00 delivery`;
     return order.feeFinal
-      ? `Shared with your ${d.roomName} neighbors: ${sharing}. Your share is ${formatDollars(order.currentFeeCents)}.`
-      : `Shared with your ${d.roomName} neighbors: ${sharing} so far. Your share is ${formatDollars(order.currentFeeCents)} now; it gets smaller if more neighbors check out, and is final at ${cityTime(d.endsAt, d.city)}.`;
+      ? `Shared with your ${d.roomName} neighbors: ${sharing}. Final share: ${formatDollars(order.currentFeeCents)}.`
+      : `Shared with your ${d.roomName} neighbors: ${sharing} so far. Tentative share: ${formatDollars(order.currentFeeCents)}. It gets smaller if more neighbors place orders before ${cityTime(d.endsAt, d.city)}, when your share and total become final and you are charged the final price.`;
   }
   if (d.kind === "group") return `Group delivery (older version), your share ${formatDollars(order.currentFeeCents)}.`;
   return `To you alone, ${formatDollars(order.currentFeeCents)}.`;
@@ -48,7 +48,7 @@ export function OrderSummary({ order }: { order: OrderView }) {
         <strong>Status:</strong> {statusText(order)}
       </p>
       <p className="order-total">
-        Total {formatDollars(order.currentTotalCents)} with {formatDollars(order.currentTaxCents)} tax
+        {order.feeFinal ? "Final total" : "Tentative total"} {formatDollars(order.currentTotalCents)} with {formatDollars(order.currentTaxCents)} tax
         {order.savingsCents > 0 ? ` (coupons saved ${formatDollars(order.savingsCents)})` : ""}
       </p>
     </div>

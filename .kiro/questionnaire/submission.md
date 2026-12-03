@@ -8,6 +8,10 @@
 
 > **Submission Category:** **Frankenstein**
 > **Bonus Categories:** **Best Startup Project**, **Best Demo**, **Bonus Blog Prize**, **Social Blitz Prize**
+>
+> **Works only in desktop Google Chrome (macOS or Windows).** Other browsers are not supported. Screen readers: VoiceOver on macOS, NVDA on Windows.
+>
+> **Open datasets used:** Health Canada **Canadian Nutrient File 2015** (Open Government Licence - Canada; nutrition for every product) · Statistics Canada **2021 Census Forward Sortation Area boundary file** (Open Government Licence - Canada; 520 Ontario postal areas) · US Census Bureau **2024 ZIP Code Tabulation Area Gazetteer** (public domain; 1,802 California ZIP areas).
 
 ## Inspiration
 
@@ -42,6 +46,8 @@ That insight sparked a **Frankenstein** challenge: *what if I stitched together 
 
   This guarantees exact whole-cent accounting ($\sum_{i=1}^{n} s_i = F$) and at most a 1-cent difference between neighbors ($|s_i - s_j| \le 1$). Shoppers can also always opt to deliver alone for \$10.00.
 
+  **Split rule:** $n$ counts **orders placed** in the room's hour, not people in the room, so a neighbor who joins but never orders does not lower anyone's fee. Until the hour ends, a room order's delivery is **tentative** (shown at checkout as "up to \$10.00"); at the hour's end each share and total become **final**, and the shopper is charged the final price. "Your orders" on the Dashboard reloads at that moment to show it.
+
 ### 2. Two Tactile Push-to-Talk Voice Channels (Hold **F** and Hold **J**)
 
 Home-row keys **F** and **J** carry physical raised bumps on standard keyboards, letting blind and low-vision shoppers locate both channels purely by touch (paired with large gold and blue press-to-talk toggle buttons for mouse/tap users):
@@ -60,7 +66,7 @@ Home-row keys **F** and **J** carry physical raised bumps on standard keyboards,
   $$
 
   The live DOM, text selection, keyboard focus order, and accessibility tree remain completely intact at every viewport size.
-- **Zero Overlapping Voices:** A single `StatusAnnouncer` owns every ARIA live region in the entire application (`VA-1`). On the Store page, it stays completely silent while **F** or **J** is held or the assistant is speaking, then emits one concise status line afterward. On the Dashboard, announcements route exclusively through the OS screen reader (no colliding browser TTS), so rapid `Tab`, `Shift+Tab`, and arrow-key movement cancels old speech cleanly on both macOS VoiceOver and Windows NVDA.
+- **Zero Overlapping Voices:** A single `StatusAnnouncer` owns every ARIA live region in the entire application (`VA-1`). On the Store page, it stays completely silent while **F** or **J** is held or the assistant is speaking, then emits one concise status line afterward. On the Dashboard, announcements route exclusively through the OS screen reader (no colliding browser TTS), so rapid `Tab`, `Shift+Tab`, and arrow-key movement cancels old speech cleanly on both macOS VoiceOver and Windows NVDA. When the Dashboard loads, the screen reader reads one greeting in its own voice ("Please update your delivery address and choose a room, so you can share the delivery fee with neighbors, before you go shopping in the store"), while the page itself stays silent and never speaks through the browser.
 - **Keyboard & Screen-Reader Navigation Everywhere:** Dashboard city selection supports `ArrowLeft`/`ArrowRight`/`ArrowUp`/`ArrowDown`/`Home`/`End`; Step 2 (postal/ZIP code) and Step 3 (Public vs. Private) use clean labeled `<select>` dropdowns inside a dedicated always-visible scroll container; `Escape` closes forms cleanly and restores focus; Cart lines support arrow-key navigation; and a visually-hidden-until-focused *"Skip to neighborhood rooms"* link sits at the top of the Dashboard.
 - **Dark & Light Mode Across Every Screen (98 Checked Contrast Pairs):** Every page (Login, Setup, Dashboard, Store, Checkout) ships with a persistent `ThemeToggle` (and voice switching via `"switch to light mode"` / `"switch to dark mode"`). Every foreground/background pair is declared in `src/client/styles/tokens.css` and statically verified using the WCAG 2.1 relative-luminance formula:
 
@@ -259,7 +265,7 @@ Below is the prioritized screenshot shot list to capture from **https://virtual-
    - Sign in as a **second username** (e.g., `judge002`) in a separate device or private window, and enter the **same room** on `/dashboard`.
    - Open the Store on both sessions, select the **Block party** tab (or press and hold **J** / toggle the blue microphone button on both).
    - Speak while both hold **J**: audio transmits cleanly between neighbors, live transcripts appear in the shared **Block party** log, and releasing **J** immediately mutes your mic and silences incoming audio (*"block party disabled"*).
-   - Place an order on Checkout in both sessions using **"Share the delivery with your neighbors"**: watch the delivery fee drop live from **\$10.00** to **\$5.00 each** on both Dashboards under **Your orders**, and see each checked-out neighbor's items in the Block party tab.
+   - Place an order on Checkout in both sessions using **"Share the delivery with your neighbors"**: checkout shows the delivery as "up to \$10.00 (tentative)"; under **Your orders** on both Dashboards the tentative share drops from **\$10.00** to **\$5.00 each** once both orders are placed, and becomes final when the room's hour ends, and see each checked-out neighbor's items in the Block party tab.
 1. **Optional Screen-Reader Check (macOS VoiceOver / Windows NVDA)**
 
    - Turn on VoiceOver (`Cmd+F5`) or NVDA. Navigate `/dashboard` and `/` with `Tab`, `Shift+Tab`, and Arrow keys. Verify that while holding `F` or `J` (or while the store assistant speaks), the screen reader stays quiet, and after each reply or cart button press, exactly one concise status line is announced.

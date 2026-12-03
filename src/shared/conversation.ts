@@ -62,7 +62,7 @@ export function questionFor(p: Pending, catalog: Catalog, allergies: readonly Al
       return `Your allergy list will be: ${allergyList(p.allergens)}. Is that right? Say yes or no.`;
     case "place_order":
       return p.room
-        ? `Place your order now, shared with your ${p.room} neighbors and paid when it arrives? It goes to the store when the room's hour ends. To deliver alone instead, choose Go to checkout. Say yes or no.`
+        ? `Place your order now, shared with your ${p.room} neighbors and paid when it arrives? The delivery is up to $10.00 for now, split among the orders placed in the room by the end of its hour, when you are charged the final price. To deliver alone instead, choose Go to checkout. Say yes or no.`
         : "Place your order now, delivered to you alone for $10.00 and paid when it arrives? To share the delivery with neighbors, enter a room on your dashboard first. Say yes or no.";
   }
 }

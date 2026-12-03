@@ -5,6 +5,13 @@
 - **Live Application:** https://virtual-mart.phenomleads.com
 - **License:** MIT (`LICENSE`)
 
+> **Works only in desktop Google Chrome (macOS or Windows).** Other browsers are not supported. Screen readers: VoiceOver on macOS, NVDA on Windows.
+
+**Open datasets used:**
+- **Canadian Nutrient File 2015** (Health Canada, Open Government Licence - Canada): nutrition facts for every product.
+- **2021 Census Forward Sortation Area boundary file** (Statistics Canada, Open Government Licence - Canada): centers of 520 Ontario postal areas, for rooms and the 10 km map.
+- **2024 Gazetteer, ZIP Code Tabulation Areas** (US Census Bureau, public domain): centers of 1,802 California ZIP areas.
+
 ---
 
 ## Key Features

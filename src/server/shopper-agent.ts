@@ -572,13 +572,12 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
   }
 
   /** Admin summary for scripts/users.mjs list (address, allergies, and recent orders). */
-  getAdminSummary(): ShopperAdminSummary {
-    const now = Date.now();
-    const orders = (this.state.orders ?? [])
-      .filter((o) => now - o.placedAt < ORDER_RETENTION_MS)
+  async getAdminSummary(): Promise<ShopperAdminSummary> {
+    // Totals as they are now: a room order's share is tentative until its hour ends, then final.
+    const orders = (await this.#orderViews())
       .map((o): ShopperAdminOrderSummary => {
         const summary = o.lines.map((l) => `${l.quantity} × ${l.shortName}`).join(", ");
-        const delivery = o.delivery.kind === "room" ? `Room (${o.delivery.roomName})` : "Alone";
+        const delivery = o.delivery.kind === "room" ? `Room (${o.delivery.roomName}, ${o.feeFinal ? "final" : "tentative"})` : "Alone";
         const addr = o.address;
         const addressText = addr
           ? `${addr.street}, ${addr.postalCode} (${cityInfo(addr.city).name} · hub ${addr.hubCode})`
@@ -586,7 +585,7 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
         return {
           id: o.id,
           placedAt: o.placedAt,
-          totalCents: o.totalCents,
+          totalCents: o.currentTotalCents,
           itemCount: o.itemCount,
           summary,
           delivery,
@@ -712,9 +711,9 @@ export class ShopperAgent extends VoiceAgent<Env, ShopperRecord> {
     const paid = payment === "on_delivery" ? "paid when it arrives" : "paid with the demo card";
     const how =
       delivery.kind === "room"
-        ? `shared with your ${delivery.roomName} neighbors. Your delivery share is ${formatDollars(fee)} now and gets smaller if more neighbors check out before ${cityTime(delivery.endsAt, delivery.city)}, when the room's orders go to the store`
+        ? `shared with your ${delivery.roomName} neighbors. Your delivery share is tentative: ${formatDollars(fee)} for now, and smaller if more neighbors place orders before ${cityTime(delivery.endsAt, delivery.city)}. Then your share and total become final, you are charged the final price, and the room's orders go to the store`
         : "delivered to you alone";
-    const spoken = `Thank you. Order ${id.split("").join(" ")} is placed: ${totals.itemCount} item${totals.itemCount === 1 ? "" : "s"}, ${formatDollars(order.totalCents)} with tax, ${paid}, ${how}. It will be delivered ${DELIVERY_TIME_TEXT}.`;
+    const spoken = `Thank you. Order ${id.split("").join(" ")} is placed: ${totals.itemCount} item${totals.itemCount === 1 ? "" : "s"}, ${formatDollars(order.totalCents)} with tax${delivery.kind === "room" ? " for now" : ""}, ${paid}, ${how}. It will be delivered ${DELIVERY_TIME_TEXT}.`;
     const view: OrderView = { ...order, currentFeeCents: fee, currentTaxCents: order.taxCents, currentTotalCents: order.totalCents, roomOrders, feeFinal: delivery.kind !== "room", status: delivery.kind === "room" ? "waiting" : "on_its_way" };
     return { ok: true, view, spoken, notice };
   }

@@ -62,6 +62,39 @@ describe("public neighborhood rooms", () => {
     expect(later.ok).toBe(true);
   });
 
+  it("splits the $10.00 among orders placed in the hour, not people in the room; tentative until the hour ends", async () => {
+    // User rule (2026-12-01): a member who never orders does not make anyone's delivery cheaper.
+    const r = registry();
+    const created = await r.createPublicRoom("anna1234", M5V.label, M5V, "mtg-m5v", T0);
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect((await r.enterRoom("bobby123", created.room.key, T0 + 1)).ok).toBe(true);
+    const hour = created.room.hourId;
+
+    // Two people in the room, one order: anna's share stays $10.00, tentative, then final at the hour end.
+    const a = await r.checkoutInRoom("anna1234", "VM-AAAAAA", "1 × Roma Tomatoes", 299, T0 + 10);
+    expect(a).toMatchObject({ ok: true, shareNowCents: 1000, orders: 1 });
+    expect((await r.hourShares([hour], "anna1234", T0 + 20))[hour]).toMatchObject({ orders: 1, final: false, shareCents: 1000 });
+
+    // A second order before the end: both shares drop to $5.00, still tentative.
+    expect(await r.checkoutInRoom("bobby123", "VM-BBBBBB", "1 × Milk", 499, T0 + 30)).toMatchObject({ ok: true, orders: 2 });
+    expect((await r.hourShares([hour], "anna1234", T0 + 40))[hour]).toMatchObject({ orders: 2, final: false, shareCents: 500 });
+    expect((await r.hourShares([hour], "bobby123", T0 + 40))[hour]).toMatchObject({ orders: 2, final: false, shareCents: 500 });
+
+    // At the hour end both are final at $5.00.
+    expect((await r.hourShares([hour], "anna1234", END))[hour]).toMatchObject({ orders: 2, final: true, shareCents: 500 });
+    expect((await r.hourShares([hour], "bobby123", END))[hour]).toMatchObject({ orders: 2, final: true, shareCents: 500 });
+  });
+
+  it("keeps a lone order at $10.00 final when the other member never orders", async () => {
+    const r = registry();
+    const created = await r.createPublicRoom("carla123", M5V.label, M5V, "mtg-m5v", T0);
+    if (!created.ok) throw new Error("room not created");
+    expect((await r.enterRoom("david123", created.room.key, T0 + 1)).ok).toBe(true);
+    await r.checkoutInRoom("carla123", "VM-CCCCCC", "1 × Roma Tomatoes", 299, T0 + 10);
+    expect((await r.hourShares([created.room.hourId], "carla123", END))[created.room.hourId]).toMatchObject({ orders: 1, final: true, shareCents: 1000 });
+  });
+
   it(`takes at most ${ROOM_MAX_PEOPLE}, also when they ask at the same moment`, async () => {
     const r = registry();
     const created = await r.createPublicRoom("shopper0x", M5V.label, M5V, "mtg-m5v", T0);
