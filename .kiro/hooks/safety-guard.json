@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Safety guard",
+      "trigger": "PreToolUse",
+      "description": "Before every shell command: hard-blocks deletes, destructive git, commit and push (the user does those), git add -A, staging .spikes/.env/mcp.json, formatters without file paths, printing secrets, /tmp files and system Node changes. Reads only the command text. Shell only, no credits. Tests: .kiro/hooks/scripts/test-hooks.sh",
+      "matcher": "shell",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/scripts/safety-guard.sh"
+      },
+      "timeout": 10,
+      "enabled": true
+    }
+  ]
+}

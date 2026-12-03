@@ -1,0 +1,233 @@
+:root {
+  color: var(--text);
+  background: var(--surface);
+  font-family: system-ui, sans-serif;
+  font-size: 125%; /* larger default text for older shoppers */
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+}
+
+a {
+  color: var(--accent);
+}
+
+main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+h1:focus,
+h2:focus {
+  outline: none;
+}
+
+/* Thick, high-contrast focus ring on every focusable element (Requirement 12). */
+:focus-visible {
+  outline: 0.2rem solid var(--focus);
+  outline-offset: 0.2rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+button {
+  font: inherit;
+  padding: 0.5rem 1rem;
+  border: 0.15rem solid var(--accent);
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+button.secondary {
+  background: var(--surface);
+  color: var(--accent);
+}
+button:disabled {
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  border-color: var(--border);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+input,
+select {
+  font: inherit;
+  display: block;
+  margin-top: 0.25rem;
+  padding: 0.4rem;
+  border: 0.15rem solid var(--border);
+  border-radius: 0.4rem;
+  min-width: 18rem;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.page-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.tech-details {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 0.15rem solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface-alt);
+}
+.tech-details summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+.tech-details code {
+  display: block;
+  margin-top: 0.4rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.hint {
+  color: var(--text-muted);
+}
+
+.problem {
+  border: 0.2rem dashed var(--problem);
+  border-radius: 0.6rem;
+  padding: 0.75rem;
+  color: var(--text);
+}
+.problem strong,
+.problem h2 {
+  color: var(--problem);
+}
+
+.question {
+  border: 0.2rem double var(--accent);
+  border-radius: 0.6rem;
+  padding: 0.75rem;
+}
+
+.checks {
+  list-style: none;
+  padding: 0;
+}
+.checks li {
+  border: 0.15rem solid var(--border);
+  border-radius: 0.6rem;
+  padding: 0.5rem 0.75rem;
+  margin: 0.4rem 0;
+}
+.checks li[data-state="pass"] {
+  border-color: var(--accent);
+}
+.checks li[data-state="fail"] {
+  border-color: var(--problem);
+  border-style: dashed;
+}
+.checks .mark {
+  display: inline-block;
+  width: 1.5rem;
+  font-weight: 700;
+}
+
+.meter {
+  height: 1rem;
+  border: 0.15rem solid var(--border);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: var(--surface);
+}
+.meter div {
+  height: 100%;
+  background: var(--accent);
+}
+
+.store-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+}
+.store-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  gap: 1.5rem;
+}
+
+.pipeline .stage {
+  font-size: 1.2rem;
+  padding: 0.75rem;
+  border: 0.2rem solid var(--border);
+  border-radius: 0.6rem;
+}
+.pipeline .stage[data-stage="recording"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-style: double;
+  border-width: 0.4rem;
+}
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+}
+.steps li {
+  flex: 1;
+  padding: 0.4rem;
+  border: 0.15rem solid var(--border);
+  border-radius: 0.5rem;
+  text-align: center;
+}
+.steps li[data-active="true"] {
+  border-color: var(--accent);
+  border-width: 0.3rem;
+  font-weight: 700;
+}
+
+.cart {
+  font: inherit;
+  display: block;
+  min-width: 22rem;
+  margin-top: 0.25rem;
+  border: 0.15rem solid var(--border);
+  border-radius: 0.4rem;
+}
+.products,
+.conversation {
+  padding-left: 1.25rem;
+}
+.products li {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0.75rem;
+}
+.tag {
+  font-weight: 600;
+}
+.conversation li[data-role="assistant"] strong {
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

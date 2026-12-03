@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CostReport",
+  "description": "JSON report printed by cost-check/scripts/check.mjs.",
+  "type": "object",
+  "required": ["metadata", "violations"],
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "required": ["paths", "timestamp", "filesScanned", "errorCount", "warningCount"],
+      "properties": {
+        "paths": { "type": "array", "items": { "type": "string" }, "description": "Paths given to the script." },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "filesScanned": { "type": "integer", "minimum": 0 },
+        "errorCount": { "type": "integer", "minimum": 0 },
+        "warningCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "violations": { "type": "array", "items": { "$ref": "#/definitions/Violation" } }
+  },
+  "definitions": {
+    "Violation": {
+      "type": "object",
+      "required": ["rule", "severity", "file", "line", "issue", "fix"],
+      "properties": {
+        "rule": { "type": "string", "enum": ["COST-1", "COST-2", "COST-3", "COST-4", "COST-5", "COST-6"] },
+        "severity": { "type": "string", "enum": ["error", "warning"] },
+        "file": { "type": "string", "description": "Path relative to the project root." },
+        "line": { "type": "integer", "minimum": 1 },
+        "issue": { "type": "string" },
+        "fix": { "type": "string", "description": "Canonical fix text for the rule." }
+      }
+    }
+  }
+}

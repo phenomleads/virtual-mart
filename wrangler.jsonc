@@ -1,0 +1,43 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "virtual-mart",
+  "main": "src/server/index.ts",
+  "routes": [{ "pattern": "virtual-mart.phenomleads.com", "custom_domain": true }],
+  // Newest date supported by the runtime bundled with @cloudflare/vite-plugin 1.67.0 (workerd 1.20261101).
+  "compatibility_date": "2026-11-01",
+  // durable_object_io_tasks_do_not_prevent_eviction: opts out of the 2026-10-01 default where every pending
+  // I/O task keeps a Durable Object in memory (and billed) for up to 15 minutes after its client is gone
+  // (compatibility-flags/durable-object-io-tasks-prevent-eviction.md). Spike 2026-11-07: a store socket
+  // cancelled while opening kept ShopperAgent awake 15 min with 0 ms CPU (.kiro/evidence README, D37).
+  "compatibility_flags": ["nodejs_compat", "durable_object_io_tasks_do_not_prevent_eviction"],
+  // AI always runs remotely, also in local dev and tests; stated explicitly so it is never a surprise.
+  "ai": { "binding": "AI", "remote": true },
+  // Allow-list of secrets the Worker may read. Empty for now: .env.local holds tooling credentials
+  // (API token for wrangler and scripts) that must never reach Worker code. Without this list, local dev
+  // loads every .env.local key into the Worker env (secrets-in-dev partial, wrangler configuration "Secrets").
+  "secrets": { "required": [] },
+  // Shared read-only data: catalog and allergens (design "D1"). database_id is required (wrangler
+  // configuration docs); it is an identifier, not a secret.
+  "d1_databases": [{ "binding": "DB", "database_name": "virtual-mart", "database_id": "eba564df-c15e-4733-b409-0cf34efd9121", "migrations_dir": "migrations" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "ShopperAgent", "class_name": "ShopperAgent" },
+      { "name": "Registry", "class_name": "Registry" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShopperAgent", "Registry"] }],
+  // The browser app is served as static assets; only API and agent paths reach the Worker.
+  "assets": { "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/agents/*"] },
+  "observability": { "enabled": true },
+  // Chat room (task 9.1): identifiers only, created by scripts/realtime-setup.mjs. The API token that
+  // mints join tokens is the Secrets Store secret VM_RTK_API_TOKEN (bound in vite.config.ts, PRD01 D41).
+  // Secrets Store bindings (VM_SITE_PASSWORD, VM_SESSION_KEY, VM_RTK_API_TOKEN, VM_ADMIN_TOKEN) are added in vite.config.ts
+  // so the store id stays out of the repo (D55).
+  "vars": {
+    "CF_ACCOUNT_ID": "3c698eddbe5f501b68691a661dfb3cd5",
+    "RTK_APP_ID": "b581b1d2-aaf3-48e1-a872-c8c4274bb2f9",
+    // One meeting per neighborhood room (PRD01 D90): "room key:meeting id", from scripts/realtime-setup.mjs.
+    "RTK_ROOM_MEETINGS": "downtown:bbba79a1-1144-4056-bd74-6c1ad89e6fd0,north:bbb60a2a-f8fe-4c60-bbdd-5051a3b59a6f,west:bbbdbada-dcd0-4ed7-8425-9fe03b9aea21,east:bbb77252-80e7-4cb5-b257-0afca67b7d8f",
+    "RTK_PRESET": "vm_voice_chat"
+  }
+}

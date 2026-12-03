@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Deploy gate: live check after deploy",
+      "trigger": "PostToolUse",
+      "description": "Only after wrangler deploy: confirms the live site serves the new build (scripts/check-live.mjs) and reminds the agent to run cost-auditor in post-deploy mode. Shell only, no credits.",
+      "matcher": "shell",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/scripts/deploy-gate.sh post"
+      },
+      "timeout": 90,
+      "enabled": true
+    }
+  ]
+}

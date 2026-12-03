@@ -1,0 +1,4 @@
+# Virtual Mart is private: search engines must not index any page (user, 2026-11-07, PRD01 D63).
+# Applies to static assets (every page). API and agent responses come from the Worker and are not pages.
+/*
+  X-Robots-Tag: noindex, nofollow, noarchive

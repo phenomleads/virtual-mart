@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Observability MCP: reads only",
+      "trigger": "PreToolUse",
+      "description": "Before the observability MCP runs account API code: allows GET and POST to the read-only analytics and logs query endpoints; blocks PUT, PATCH, DELETE and any other POST, whatever the token allows. Shell only, no credits.",
+      "matcher": "^mcp_(observability|cloudflare[-_]api)_execute$",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/scripts/observability-read-only.sh"
+      },
+      "timeout": 10,
+      "enabled": true
+    }
+  ]
+}

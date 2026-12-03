@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Deploy gate: checks before deploy",
+      "trigger": "PreToolUse",
+      "description": "Only on wrangler deploy: runs the cost-guard and vm-voice-a11y power checks and the type check; blocks the deploy with the findings if any fails. Shell only, no credits.",
+      "matcher": "shell",
+      "action": {
+        "type": "command",
+        "command": "bash .kiro/hooks/scripts/deploy-gate.sh pre"
+      },
+      "timeout": 180,
+      "enabled": true
+    }
+  ]
+}

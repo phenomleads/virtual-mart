@@ -1,0 +1,258 @@
+/* The only file with color values (vm-voice-a11y rule VA-6). Every pair the UI uses is declared below
+   and checked by the voice-a11y script: text 4.5:1, body text 7:1 target ("body"), large text and
+   controls ("ui") 3:1 (WCAG 2.1 AA / AAA). Blue and dark orange are told apart by people with red-green
+   color blindness; every state also has a text label and a shape (border style, arrow, mark). */
+:root {
+  /* Login and Setup light theme tokens (base.css) */
+  --text: #1a1a1a;
+  --text-muted: #4a4a4a;
+  --surface: #ffffff;
+  --surface-alt: #f2f2f2;
+  --focus: #0050b3;
+  --border: #6b6b6b;
+  --accent: #0050b3;
+  --on-accent: #ffffff;
+  --problem: #a33a00;
+
+  /* contrast: --text on --surface body */
+  /* contrast: --text on --surface-alt body */
+  /* contrast: --text-muted on --surface body */
+  /* contrast: --text-muted on --surface-alt body */
+  /* contrast: --focus on --surface ui */
+  /* contrast: --focus on --surface-alt ui */
+  /* contrast: --border on --surface ui */
+  /* contrast: --accent on --surface */
+  /* contrast: --on-accent on --accent */
+  /* contrast: --problem on --surface */
+  /* contrast: --problem on --surface-alt */
+
+  /* Login and Setup dark theme tokens (default when data-theme="dark", Requirement 10.6, 10.7) */
+  --bd-text: #f3f5f8;
+  --bd-text-muted: #c3cbd6;
+  --bd-surface: #12161d;
+  --bd-surface-alt: #1c232e;
+  --bd-focus: #ffd75e;
+  --bd-border: #8a96a8;
+  --bd-accent: #f2c14e;
+  --bd-on-accent: #1d1606;
+  --bd-problem: #ffb547;
+
+  /* contrast: --bd-text on --bd-surface body */
+  /* contrast: --bd-text on --bd-surface-alt body */
+  /* contrast: --bd-text-muted on --bd-surface body */
+  /* contrast: --bd-text-muted on --bd-surface-alt body */
+  /* contrast: --bd-focus on --bd-surface ui */
+  /* contrast: --bd-focus on --bd-surface-alt ui */
+  /* contrast: --bd-border on --bd-surface ui */
+  /* contrast: --bd-accent on --bd-surface */
+  /* contrast: --bd-on-accent on --bd-accent */
+  /* contrast: --bd-problem on --bd-surface */
+  /* contrast: --bd-problem on --bd-surface-alt */
+
+  /* Store and Dashboard screen, dark theme (default, phase 2, PRD01 D84). */
+  --d-frame: #07090c;
+  --d-bg: #12161d;
+  --d-panel: #1c232e;
+  --d-panel-2: #252e3b;
+  --d-card: #222a36;
+  --d-edge: #3a4555;
+  --d-text: #f3f5f8;
+  --d-muted: #c3cbd6;
+  --d-gold: #f2c14e;
+  --d-gold-edge: #ffe08a;
+  --d-on-gold: #1d1606;
+  --d-orange: #e08a1e;
+  --d-on-orange: #241400;
+  --d-green: #1c6b3c;
+  --d-green-edge: #5fd188;
+  --d-on-green: #ffffff;
+  --d-coupon-bg: #123a2a;
+  --d-coupon: #7ee2a8;
+  --d-warn-bg: #4a2a06;
+  --d-warn: #ffb547;
+  --d-warn-text: #ffd9a3;
+  --d-bubble: #f4ecda;
+  --d-on-bubble: #1b1a17;
+  --d-me: #2a3a52;
+  --d-step-now: #20406b;
+  --d-blue: #5aa9ff;
+  --d-mic-blue: #3d7fd1;
+  --d-mic-blue-edge: #a9d1ff;
+  --d-remove: #ffb3b3;
+  --d-input: #0f141b;
+  --d-input-edge: #8a96a8;
+  --d-focus: #ffd75e;
+  --d-glow: rgb(242 193 78 / 45%);
+  --map-bg: #141c26;
+  --map-line: #8ab8f0;
+  --map-pin: #f2c14e;
+
+  /* contrast: --d-text on --d-panel body */
+  /* contrast: --d-text on --d-card body */
+  /* contrast: --d-text on --d-panel-2 body */
+  /* contrast: --d-text on --d-me body */
+  /* contrast: --d-text on --d-input body */
+  /* contrast: --d-text on --d-bg body */
+  /* contrast: --d-muted on --d-panel body */
+  /* contrast: --d-muted on --d-card body */
+  /* contrast: --d-muted on --d-panel-2 body */
+  /* contrast: --d-muted on --d-bg body */
+  /* contrast: --d-gold on --d-card */
+  /* contrast: --d-gold on --d-panel */
+  /* contrast: --d-gold on --d-bg */
+  /* contrast: --d-on-gold on --d-gold */
+  /* contrast: --d-on-orange on --d-orange */
+  /* contrast: --d-on-green on --d-green */
+  /* contrast: --d-coupon on --d-coupon-bg */
+  /* contrast: --d-coupon on --d-panel-2 */
+  /* contrast: --d-coupon on --d-panel */
+  /* contrast: --d-coupon on --d-card */
+  /* contrast: --d-warn on --d-warn-bg */
+  /* contrast: --d-warn-text on --d-warn-bg */
+  /* contrast: --d-text on --d-warn-bg */
+  /* contrast: --d-on-bubble on --d-bubble body */
+  /* contrast: --d-text on --d-step-now body */
+  /* contrast: --d-remove on --d-panel-2 */
+  /* contrast: --d-focus on --d-panel ui */
+  /* contrast: --d-focus on --d-card ui */
+  /* contrast: --d-input-edge on --d-panel ui */
+  /* contrast: --d-input-edge on --d-card ui */
+  /* contrast: --d-gold-edge on --d-panel ui */
+  /* contrast: --d-gold-edge on --d-card ui */
+  /* contrast: --d-mic-blue-edge on --d-panel ui */
+  /* contrast: --d-mic-blue-edge on --d-card ui */
+  /* contrast: --d-blue on --d-panel ui */
+  /* contrast: --map-line on --map-bg ui */
+  /* contrast: --map-pin on --map-bg ui */
+  /* contrast: --d-text on --map-bg */
+
+  /* Store and Dashboard screen, light theme (Phase 3 F2, Requirement 10). */
+  --l-frame: #e6dfd1;
+  --l-bg: #f5f0e6;
+  --l-panel: #faf7f0;
+  --l-panel-2: #efe9dc;
+  --l-card: #ffffff;
+  --l-edge: #68707d;
+  --l-text: #12161f;
+  --l-muted: #3b4250;
+  --l-gold: #754500;
+  --l-gold-edge: #5c3600;
+  --l-on-gold: #ffffff;
+  --l-orange: #8a3800;
+  --l-on-orange: #ffffff;
+  --l-green: #0b5a2e;
+  --l-green-edge: #084422;
+  --l-on-green: #ffffff;
+  --l-coupon-bg: #e3f4e8;
+  --l-coupon: #0b5a2e;
+  --l-warn-bg: #fdebd5;
+  --l-warn: #7a3300;
+  --l-warn-text: #592300;
+  --l-bubble: #ece4d2;
+  --l-on-bubble: #12161f;
+  --l-me: #e3ecf8;
+  --l-step-now: #dce9fa;
+  --l-blue: #004299;
+  --l-mic-blue: #004299;
+  --l-mic-blue-edge: #003377;
+  --l-remove: #9e1c1c;
+  --l-input: #ffffff;
+  --l-input-edge: #525a68;
+  --l-focus: #004299;
+  --l-glow: rgb(0 66 153 / 35%);
+  --l-map-bg: #eef3f8;
+  --l-map-line: #1c4e80;
+  --l-map-pin: #8a3800;
+
+  /* contrast: --l-text on --l-panel body */
+  /* contrast: --l-text on --l-card body */
+  /* contrast: --l-text on --l-panel-2 body */
+  /* contrast: --l-text on --l-me body */
+  /* contrast: --l-text on --l-input body */
+  /* contrast: --l-text on --l-bg body */
+  /* contrast: --l-muted on --l-panel body */
+  /* contrast: --l-muted on --l-card body */
+  /* contrast: --l-muted on --l-panel-2 body */
+  /* contrast: --l-muted on --l-bg body */
+  /* contrast: --l-gold on --l-card */
+  /* contrast: --l-gold on --l-panel */
+  /* contrast: --l-gold on --l-bg */
+  /* contrast: --l-on-gold on --l-gold */
+  /* contrast: --l-on-orange on --l-orange */
+  /* contrast: --l-on-green on --l-green */
+  /* contrast: --l-coupon on --l-coupon-bg */
+  /* contrast: --l-coupon on --l-panel-2 */
+  /* contrast: --l-coupon on --l-panel */
+  /* contrast: --l-coupon on --l-card */
+  /* contrast: --l-warn on --l-warn-bg */
+  /* contrast: --l-warn-text on --l-warn-bg */
+  /* contrast: --l-text on --l-warn-bg */
+  /* contrast: --l-on-bubble on --l-bubble body */
+  /* contrast: --l-text on --l-step-now body */
+  /* contrast: --l-remove on --l-panel-2 */
+  /* contrast: --l-focus on --l-panel ui */
+  /* contrast: --l-focus on --l-card ui */
+  /* contrast: --l-input-edge on --l-panel ui */
+  /* contrast: --l-input-edge on --l-card ui */
+  /* contrast: --l-gold-edge on --l-panel ui */
+  /* contrast: --l-gold-edge on --l-card ui */
+  /* contrast: --l-mic-blue-edge on --l-panel ui */
+  /* contrast: --l-mic-blue-edge on --l-card ui */
+  /* contrast: --l-blue on --l-panel ui */
+  /* contrast: --l-map-line on --l-map-bg ui */
+  /* contrast: --l-map-pin on --l-map-bg ui */
+  /* contrast: --l-text on --l-map-bg */
+}
+
+/* Dark theme remap for Login and Setup (default, Requirement 10.6) */
+html[data-theme="dark"] {
+  --text: var(--bd-text);
+  --text-muted: var(--bd-text-muted);
+  --surface: var(--bd-surface);
+  --surface-alt: var(--bd-surface-alt);
+  --focus: var(--bd-focus);
+  --border: var(--bd-border);
+  --accent: var(--bd-accent);
+  --on-accent: var(--bd-on-accent);
+  --problem: var(--bd-problem);
+}
+
+/* Light theme remap for Dashboard and Store (Requirement 10.2, 10.7) */
+html[data-theme="light"] .stage-frame {
+  --d-frame: var(--l-frame);
+  --d-bg: var(--l-bg);
+  --d-panel: var(--l-panel);
+  --d-panel-2: var(--l-panel-2);
+  --d-card: var(--l-card);
+  --d-edge: var(--l-edge);
+  --d-text: var(--l-text);
+  --d-muted: var(--l-muted);
+  --d-gold: var(--l-gold);
+  --d-gold-edge: var(--l-gold-edge);
+  --d-on-gold: var(--l-on-gold);
+  --d-orange: var(--l-orange);
+  --d-on-orange: var(--l-on-orange);
+  --d-green: var(--l-green);
+  --d-green-edge: var(--l-green-edge);
+  --d-on-green: var(--l-on-green);
+  --d-coupon-bg: var(--l-coupon-bg);
+  --d-coupon: var(--l-coupon);
+  --d-warn-bg: var(--l-warn-bg);
+  --d-warn: var(--l-warn);
+  --d-warn-text: var(--l-warn-text);
+  --d-bubble: var(--l-bubble);
+  --d-on-bubble: var(--l-on-bubble);
+  --d-me: var(--l-me);
+  --d-step-now: var(--l-step-now);
+  --d-blue: var(--l-blue);
+  --d-mic-blue: var(--l-mic-blue);
+  --d-mic-blue-edge: var(--l-mic-blue-edge);
+  --d-remove: var(--l-remove);
+  --d-input: var(--l-input);
+  --d-input-edge: var(--l-input-edge);
+  --d-focus: var(--l-focus);
+  --d-glow: var(--l-glow);
+  --map-bg: var(--l-map-bg);
+  --map-line: var(--l-map-line);
+  --map-pin: var(--l-map-pin);
+}

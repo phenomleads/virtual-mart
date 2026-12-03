@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "devtools": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "chrome-devtools-mcp@1.12.0",
+        "--headless",
+        "--userDataDir=.spike-out/devtools-profile",
+        "--allow-unrestricted-paths",
+        "--usageStatistics=false",
+        "--performanceCrux=false",
+        "--chromeArg=--use-fake-ui-for-media-stream",
+        "--chromeArg=--use-fake-device-for-media-stream",
+        "--chromeArg=--autoplay-policy=no-user-gesture-required"
+      ],
+      "disabled": false
+    }
+  }
+}

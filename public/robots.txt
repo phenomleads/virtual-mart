@@ -1,0 +1,3 @@
+# Virtual Mart is private (PRD01 D63).
+User-agent: *
+Disallow: /
